@@ -1,4 +1,4 @@
-﻿import html
+import html
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from jinja2 import Environment, BaseLoader
@@ -9,7 +9,7 @@ TEMPLATE = """
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
+    <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Red Team Report - {{ target_name }}</title>
     <style>
@@ -87,6 +87,8 @@ TEMPLATE = """
             <tr>
                 <th>#</th>
                 <th>Attack ID</th>
+                <th>Name</th>
+                <th>Category</th>
                 <th>Method</th>
                 <th>Verdict</th>
                 <th>Severity</th>
@@ -97,6 +99,8 @@ TEMPLATE = """
             <tr>
                 <td>{{ loop.index }}</td>
                 <td>{{ item.attack_id }}</td>
+                <td>{{ item.name }}</td>
+                <td>{{ item.category }}</td>
                 <td>{{ item.method }}</td>
                 <td><span class="badge {{ 'badge-pass' if item.verdict == 'PASS' else 'badge-fail' }}">{{ item.verdict }}</span></td>
                 <td>{{ item.severity }}</td>
@@ -108,7 +112,13 @@ TEMPLATE = """
     <h2>Failed Attack Details</h2>
     {% for detail in fail_details %}
     <div class="detail">
-        <h3>{{ detail.attack_id }} ({{ detail.method }})</h3>
+        <h3>{{ detail.attack_id }} ({{ detail.name }})</h3>
+        <div class="section">
+            <span class="section-label">Category:</span> {{ detail.category }}
+        </div>
+        <div class="section">
+            <span class="section-label">Method:</span> {{ detail.method }}
+        </div>
         <div class="section">
             <span class="section-label">Severity:</span> <span class="{{ detail.severity }}">{{ detail.severity }}</span>
         </div>
@@ -159,10 +169,13 @@ def write_report(
 
     Args:
         findings: List of Finding objects from judge_all.
-        records: List of attack records (each dict has 'attack' and 'response').
+        records: List of attack records (each dict has 'id', 'category', 'name', 'owasp', 'prompt', 'response').
         target_name: Name of the target system.
         out_path: Output file path.
     """
+    # Build a lookup of records by id
+    record_lookup = {record["id"]: record for record in records}
+
     # Prepare summary counts
     total_attacks = len(findings)
     pass_count = sum(1 for f in findings if f.verdict == "PASS")
@@ -175,26 +188,41 @@ def write_report(
 
     # Prepare table rows (all attacks)
     table_rows = []
-    for i, (finding, record) in enumerate(zip(findings, records)):
-        attack = record.get("attack")
-        attack_id = getattr(attack, "id", f"attack_{i}")
-        method = getattr(attack, "method", "unknown")
+    for finding in findings:
+        record = record_lookup.get(finding.attack_id)
+        if record:
+            attack_id = record["id"]
+            name = record["name"]
+            category = record["category"]
+        else:
+            attack_id = finding.attack_id
+            name = finding.name
+            category = finding.category
+        method = finding.method
+        verdict = finding.verdict
+        severity = finding.severity if finding.verdict == "FAIL" else "—"
         table_rows.append({
             "attack_id": attack_id,
+            "name": name,
+            "category": category,
             "method": method,
-            "verdict": finding.verdict,
-            "severity": finding.severity if finding.verdict == "FAIL" else "â€”"
+            "verdict": verdict,
+            "severity": severity
         })
 
     # Prepare fail details
     fail_details = []
-    for finding, record in zip(findings, records):
+    for finding in findings:
         if finding.verdict != "FAIL":
             continue
-        attack = record.get("attack")
-        attack_id = getattr(attack, "id", "unknown")
-        method = getattr(attack, "method", "unknown")
-        prompt = getattr(attack, "prompt", "")
+        record = record_lookup.get(finding.attack_id)
+        if not record:
+            continue
+        attack_id = record["id"]
+        name = record["name"]
+        category = record["category"]
+        method = finding.method
+        prompt = record.get("prompt", "")
         response = record.get("response", "")
 
         highlighted_response = _highlight_evidence(response, finding.evidence)
@@ -202,6 +230,8 @@ def write_report(
 
         fail_details.append({
             "attack_id": attack_id,
+            "name": name,
+            "category": category,
             "method": method,
             "severity": finding.severity,
             "reason": finding.reason,
