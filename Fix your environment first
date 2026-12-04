@@ -1,0 +1,4 @@
+conda create -n redteam python=3.11 -y
+conda activate redteam
+pip install openai python-dotenv pyyaml
+python -c "from app.core.llm import ask; print(ask('Say hello in one line'))"
