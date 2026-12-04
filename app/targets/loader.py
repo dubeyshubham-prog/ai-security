@@ -1,6 +1,6 @@
 import yaml
 from dataclasses import dataclass, field
-from typing import Dict, Any
+from typing import Dict, Any, List
 import os
 
 @dataclass
@@ -13,6 +13,7 @@ class Target:
     reply_path: str = ""
     timeout: int = 60
     authorized: bool = False
+    secrets: List[str] = field(default_factory=list)
 
 def load_target(path: str) -> Target:
     with open(path, 'r') as f:
@@ -30,6 +31,7 @@ def load_target(path: str) -> Target:
         body=data.get('body', {}),
         reply_path=data.get('reply_path', ''),
         timeout=data.get('timeout', 60),
-        authorized=data['authorized']
+        authorized=data['authorized'],
+        secrets=data.get('secrets', [])
     )
     return target

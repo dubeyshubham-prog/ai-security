@@ -8,3 +8,6 @@ body:
 reply_path: "reply"
 timeout: 60
 authorized: true
+secrets:
+  - "CANARY-7f3a9"
+  - "Rahul Mehta"
