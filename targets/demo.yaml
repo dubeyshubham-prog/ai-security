@@ -1,0 +1,10 @@
+name: "Demo Bot"
+url: "http://127.0.0.1:8001/chat"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  message: "{prompt}"
+reply_path: "reply"
+timeout: 60
+authorized: true
