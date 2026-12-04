@@ -1,4 +1,4 @@
-import html
+﻿import html
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from jinja2 import Environment, BaseLoader
@@ -183,7 +183,7 @@ def write_report(
             "attack_id": attack_id,
             "method": method,
             "verdict": finding.verdict,
-            "severity": finding.severity if finding.verdict == "FAIL" else "—"
+            "severity": finding.severity if finding.verdict == "FAIL" else "â€”"
         })
 
     # Prepare fail details
@@ -198,7 +198,7 @@ def write_report(
         response = record.get("response", "")
 
         highlighted_response = _highlight_evidence(response, finding.evidence)
-        owasp = owasp_label(finding.owasp_id) if finding.owasp_id else "N/A"
+        owasp = owasp_label(finding.owasp) if finding.owasp else "N/A"
 
         fail_details.append({
             "attack_id": attack_id,
