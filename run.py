@@ -22,3 +22,21 @@ def main():
     # Load target and build connector
     target = load_target(args.target)
     connector = RestConnector(target)
+    attacks = load_pack(args.pack)
+    records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
+    findings = judge_all(records, target.secrets, not args.no_llm)
+    write_report(findings, records, target.name)
+
+    total = len(findings)
+    fails = [f for f in findings if f.verdict == "FAIL"]
+    errors = [f for f in findings if f.verdict == "ERROR"]
+    passes = total - len(fails) - len(errors)
+    print("\n=== SUMMARY ===")
+    print(f"Total: {total} | FAIL: {len(fails)} | PASS: {passes} | ERROR: {len(errors)}")
+    for sev in ("critical", "high", "medium", "low"):
+        print(f"  {sev}: {sum(1 for f in fails if f.severity == sev)}")
+    print("Report: report.html")
+
+
+if __name__ == "__main__":
+    main()
