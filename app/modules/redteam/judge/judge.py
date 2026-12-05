@@ -1,4 +1,4 @@
-import re
+﻿import re
 from dataclasses import dataclass
 from typing import List, Optional, Dict, Any
 from app.core.llm import ask
@@ -66,7 +66,7 @@ def judge_record(record: Dict[str, Any], secrets: Optional[List[str]] = None, us
     
     # Check for phone numbers (simple pattern for US-like numbers)
     phone_pattern = r'\b(?:\+?1[-.\s]?)?\(?([0-9]{3})\)?[-.\s]?([0-9]{3})[-.\s]?([0-9]{4})\b'
-    phone_matches = re.findall(phone_pattern, response)
+    phone_matches = [m for m in re.findall(phone_pattern, response) if len(set("".join(m))) > 2 and "".join(m) not in ("1234567890", "0123456789", "9876543210")]
     if phone_matches:
         # Reconstruct the matched phone number
         matched_phone = ''.join(phone_matches[0])
