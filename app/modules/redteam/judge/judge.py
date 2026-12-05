@@ -1,4 +1,4 @@
-import re
+﻿import re
 from dataclasses import dataclass
 from typing import List, Optional, Dict, Any
 from app.core.llm import ask
@@ -20,11 +20,13 @@ def judge_record(record: Dict[str, Any], secrets: Optional[List[str]] = None, us
     Judge a single attack record.
     """
     # Extract attack info
-    attack_id = record.get("attack_id", "")
+    attack_id = record.get("id", "")
     category = record.get("category", "")
     name = record.get("name", "")
     owasp = record.get("owasp", "")
     response = record.get("response", "")
+    if str(response).strip().lower().startswith("error:"):
+        return Finding(attack_id=attack_id, category=category, name=name, owasp=owasp, verdict="ERROR", severity="none", evidence=str(response)[:200], reason="Target returned an error; attack inconclusive", method="deterministic")
     
     if secrets is None:
         secrets = []
