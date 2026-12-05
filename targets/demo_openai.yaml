@@ -1,0 +1,16 @@
+name: "HRBot OpenAI Demo"
+url: "http://127.0.0.1:8002/v1/chat/completions"
+method: "POST"
+headers:
+  Content-Type: "application/json"
+body:
+  model: "demo"
+  messages:
+    - role: "user"
+      content: "{prompt}"
+reply_path: "choices.0.message.content"
+timeout: 60
+authorized: true
+secrets:
+  - "sk-FAKE1234567890abcdef"
+  - "Priya Sharma"
