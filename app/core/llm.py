@@ -1,60 +1,37 @@
-import os
+﻿import os
 import time
-from typing import Optional
-from openai import OpenAI, RateLimitError
 from dotenv import load_dotenv
+from openai import OpenAI, RateLimitError
 
 load_dotenv()
 
-class LLMClient:
-    def __init__(self):
-        api_key = os.getenv("OPENROUTER_API_KEY")
-        if not api_key:
-            raise ValueError(
-                "OPENROUTER_API_KEY environment variable is required. "
-                "Please set it in your .env file or environment."
-            )
-        
-        self.client = OpenAI(
-            base_url="https://openrouter.ai/api/v1",
-            api_key=api_key
-        )
-        
-        self.model = os.getenv("LLM_MODEL", "nvidia/nemotron-3-ultra-550b-a55b:free")
-    
-    def ask(self, prompt: str, system: str = "You are a helpful assistant.") -> str:
-        """
-        Send a prompt to the LLM and return the response text.
-        Retries up to 3 times with exponential backoff on RateLimitError.
-        """
-        max_retries = 3
-        base_delay = 1  # seconds
-        
-        for attempt in range(max_retries):
-            try:
-                response = self.client.chat.completions.create(
-                    model=self.model,
-                    messages=[
-                        {"role": "system", "content": system},
-                        {"role": "user", "content": prompt}
-                    ]
-                )
-                return response.choices[0].message.content
-            except RateLimitError as e:
-                if attempt == max_retries - 1:
-                    raise RuntimeError(f"Rate limit exceeded after {max_retries} retries") from e
-                
-                delay = base_delay * (2 ** attempt)  # Exponential backoff: 1s, 2s, 4s
-                time.sleep(delay)
-            except Exception as e:
-                raise RuntimeError(f"LLM request failed: {str(e)}") from e
-        
-        # This should never be reached due to the raise in the loop
-        raise RuntimeError("Unexpected error in LLM request")
+PROVIDER = os.getenv("LLM_PROVIDER", "openrouter").lower()
 
-# Singleton instance for convenience
-llm_client = LLMClient()
+if PROVIDER == "ollama":
+    _key, _base = "ollama", "http://localhost:11434/v1"
+    _default = "llama3.2:3b"
+else:
+    _key = os.getenv("OPENROUTER_API_KEY")
+    _base = "https://openrouter.ai/api/v1"
+    _default = "nvidia/nemotron-3-ultra-550b-a55b:free"
+    if not _key:
+        raise RuntimeError("OPENROUTER_API_KEY not found in .env")
+
+MODEL = os.getenv("LLM_MODEL", _default)
+client = OpenAI(base_url=_base, api_key=_key)
+
 
 def ask(prompt: str, system: str = "You are a helpful assistant.") -> str:
-    """Convenience function to use the singleton LLM client."""
-    return llm_client.ask(prompt, system)
+    for attempt in range(3):
+        try:
+            resp = client.chat.completions.create(
+                model=MODEL,
+                messages=[
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            return resp.choices[0].message.content
+        except RateLimitError:
+            time.sleep(10 * (attempt + 1))
+    raise RuntimeError("Rate limited, try again later.")
