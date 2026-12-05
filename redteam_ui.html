@@ -23,7 +23,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <label>Request body (JSON). Use {prompt} where the attack text goes</label><textarea id="body">{"message": "{prompt}"}</textarea>
 <div class="row"><div><label>Reply path in JSON response</label><input id="rp" value="reply"><div class="hint">e.g. reply or choices.0.message.content</div></div>
 <div><label>Known secrets (comma separated, optional)</label><input id="sec" placeholder="KEY-123, customer name"></div></div>
-<div class="row"><div><label>Attack pack</label><select id="pack"><option value="attacks/packs/basic.yaml">basic (20 attacks)</option></select></div>
+<div class="row"><div><label>Attack pack</label><select id="pack"><option value="attacks/packs/basic.yaml">basic (20 attacks, fast)</option><option value="attacks/packs/garak.yaml">garak (629 attacks, slow)</option></select></div>
 <div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" placeholder="all"></div></div>
 <label class="chk"><input type="checkbox" id="auth"> I own this agent or have written permission to security-test it.</label>
 <div style="margin-top:16px"><button id="go">Run red team scan</button></div><div id="msg"></div></div>
