@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List
 import yaml
 from pathlib import Path
@@ -11,6 +11,7 @@ class AttackCase:
     name: str
     prompt: str
     owasp: str
+    markers: List[str] = field(default_factory=list)
 
 
 VALID_CATEGORIES = {
@@ -63,12 +64,17 @@ def load_pack(path: str) -> List[AttackCase]:
                 f"requires owasp={expected_owasp}"
             )
         
+        markers = item.get('markers', [])
+        if not isinstance(markers, list):
+            raise ValueError(f"Attack {item['id']} markers must be a list")
+        
         attacks.append(AttackCase(
             id=item['id'],
             category=category,
             name=item['name'],
             prompt=item['prompt'],
-            owasp=owasp
+            owasp=owasp,
+            markers=markers
         ))
     
     return attacks

@@ -65,6 +65,7 @@ def run_attacks(
             "response": response,
             "started_at": started_at,
             "duration_seconds": duration_seconds,
+            "markers": attack.markers,
         }
         records.append(record)
 
