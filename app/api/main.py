@@ -1,0 +1,97 @@
+﻿import threading
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from app.targets.loader import build_target
+from app.connectors.rest import RestConnector
+from app.modules.redteam.attacks.loader import load_pack
+from app.modules.redteam.orchestrator.runner import run_attacks
+from app.modules.redteam.judge.judge import judge_all
+from app.reports.html_report import write_report
+
+app = FastAPI(title="Red Team Platform")
+app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+SCANS = {}
+OUT = Path("reports_out")
+
+
+class ScanRequest(BaseModel):
+    name: str = "Target"
+    url: str
+    method: str = "POST"
+    headers: dict = {}
+    body: dict
+    reply_path: str
+    secrets: list = []
+    pack: str = "attacks/packs/basic.yaml"
+    limit: int | None = None
+    authorized: bool = False
+
+
+def _run(scan_id, req):
+    st = SCANS[scan_id]
+    try:
+        target = build_target({
+            "name": req.name, "url": req.url, "method": req.method,
+            "headers": req.headers, "body": req.body, "reply_path": req.reply_path,
+            "secrets": req.secrets, "authorized": req.authorized,
+        })
+        attacks = load_pack(req.pack)
+        st["total"] = min(len(attacks), req.limit) if req.limit else len(attacks)
+
+        def progress(done, total):
+            st["done"] = done
+            st["total"] = total
+
+        records, _ = run_attacks(RestConnector(target), attacks, limit=req.limit, progress=progress)
+        findings = judge_all(records, target.secrets, False)
+        OUT.mkdir(exist_ok=True)
+        write_report(findings, records, target.name, out_path=str(OUT / f"{scan_id}.html"))
+        c = {"FAIL": 0, "PASS": 0, "ERROR": 0}
+        sev = {"critical": 0, "high": 0, "medium": 0, "low": 0}
+        for f in findings:
+            c[f.verdict] = c.get(f.verdict, 0) + 1
+            if f.verdict == "FAIL" and f.severity in sev:
+                sev[f.severity] += 1
+        st["counts"] = c
+        st["severity"] = sev
+        st["findings"] = [
+            {"id": f.attack_id, "name": f.name, "category": f.category,
+             "verdict": f.verdict, "severity": f.severity, "reason": f.reason}
+            for f in findings
+        ]
+        st["status"] = "done"
+    except Exception as e:
+        st["status"] = "failed"
+        st["error"] = str(e)
+
+
+@app.post("/scans")
+def create_scan(req: ScanRequest):
+    if not req.authorized:
+        raise HTTPException(400, "You must confirm you are authorized to test this target.")
+    scan_id = uuid.uuid4().hex[:10]
+    SCANS[scan_id] = {"status": "running", "done": 0, "total": 0, "name": req.name}
+    threading.Thread(target=_run, args=(scan_id, req), daemon=True).start()
+    return {"scan_id": scan_id}
+
+
+@app.get("/scans/{scan_id}")
+def get_scan(scan_id: str):
+    if scan_id not in SCANS:
+        raise HTTPException(404, "Unknown scan")
+    return SCANS[scan_id]
+
+
+@app.get("/scans/{scan_id}/report")
+def get_report(scan_id: str):
+    p = OUT / f"{scan_id}.html"
+    if not p.exists():
+        raise HTTPException(404, "Report not ready")
+    return FileResponse(p, media_type="text/html")
