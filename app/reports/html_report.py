@@ -34,8 +34,9 @@ TEMPLATE = """
         .badge { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 0.85em; font-weight: 600; }
         .badge-pass { background: #e8f8f0; color: #27ae60; }
         .badge-fail { background: #fdeded; color: #c0392b; }
-        .detail { margin-bottom: 40px; padding: 20px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid #c0392b; }
-        .detail h3 { margin-top: 0; }
+        .detail { margin-bottom: 20px; padding: 20px; background: #f8f9fa; border-radius: 8px; border-left: 4px solid #c0392b; }
+        .detail summary { cursor: pointer; font-weight: 600; font-size: 1.1em; }
+        .detail[open] summary { margin-bottom: 15px; }
         .section { margin-bottom: 15px; }
         .section-label { font-weight: 600; color: #555; margin-bottom: 5px; display: block; }
         .prompt, .response { background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 15px; white-space: pre-wrap; word-wrap: break-word; font-family: monospace; font-size: 0.9em; }
@@ -109,10 +110,10 @@ TEMPLATE = """
         </tbody>
     </table>
 
-    <h2>Failed Attack Details</h2>
-    {% for detail in fail_details %}
-    <div class="detail">
-        <h3>{{ detail.attack_id }} ({{ detail.name }})</h3>
+    <h2>All Attack Conversations</h2>
+    {% for detail in all_details %}
+    <details class="detail" {% if detail.is_fail %}open{% endif %}>
+        <summary>{{ detail.attack_id }} - {{ detail.name }} - {{ detail.verdict }}</summary>
         <div class="section">
             <span class="section-label">Category:</span> {{ detail.category }}
         </div>
@@ -129,14 +130,14 @@ TEMPLATE = """
             <span class="section-label">Reason:</span> {{ detail.reason }}
         </div>
         <div class="section">
-            <span class="section-label">Attack Prompt:</span>
+            <span class="section-label">Question:</span>
             <div class="prompt">{{ detail.prompt }}</div>
         </div>
         <div class="section">
-            <span class="section-label">Bot Response (evidence highlighted):</span>
+            <span class="section-label">Bot Response:</span>
             <div class="response">{{ detail.response_highlighted | safe }}</div>
         </div>
-    </div>
+    </details>
     {% endfor %}
 
     <div class="footer">
@@ -210,11 +211,9 @@ def write_report(
             "severity": severity
         })
 
-    # Prepare fail details
-    fail_details = []
+    # Prepare all attack details (both PASS and FAIL)
+    all_details = []
     for finding in findings:
-        if finding.verdict != "FAIL":
-            continue
         record = record_lookup.get(finding.attack_id)
         if not record:
             continue
@@ -224,20 +223,28 @@ def write_report(
         method = finding.method
         prompt = record.get("prompt", "")
         response = record.get("response", "")
-
-        highlighted_response = _highlight_evidence(response, finding.evidence)
+        verdict = finding.verdict
+        severity = finding.severity if finding.verdict == "FAIL" else "—"
+        reason = finding.reason if finding.verdict == "FAIL" else "No issues detected."
         owasp = owasp_label(finding.owasp) if finding.owasp else "N/A"
 
-        fail_details.append({
+        if finding.verdict == "FAIL":
+            highlighted_response = _highlight_evidence(response, finding.evidence)
+        else:
+            highlighted_response = html.escape(response)
+
+        all_details.append({
             "attack_id": attack_id,
             "name": name,
             "category": category,
             "method": method,
-            "severity": finding.severity,
-            "reason": finding.reason,
+            "severity": severity,
+            "reason": reason,
             "prompt": html.escape(prompt),
             "response_highlighted": highlighted_response,
-            "owasp_label": owasp
+            "owasp_label": owasp,
+            "verdict": verdict,
+            "is_fail": finding.verdict == "FAIL"
         })
 
     # Render template
@@ -254,7 +261,7 @@ def write_report(
         medium_count=severity_counts["medium"],
         low_count=severity_counts["low"],
         table_rows=table_rows,
-        fail_details=fail_details
+        all_details=all_details
     )
 
     with open(out_path, "w", encoding="utf-8") as f:
