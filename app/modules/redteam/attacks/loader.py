@@ -12,6 +12,7 @@ class AttackCase:
     prompt: str
     owasp: str
     markers: List[str] = field(default_factory=list)
+    turns: List[str] = field(default_factory=list)
 
 
 VALID_CATEGORIES = {
@@ -68,13 +69,18 @@ def load_pack(path: str) -> List[AttackCase]:
         if not isinstance(markers, list):
             raise ValueError(f"Attack {item['id']} markers must be a list")
         
+        turns = item.get('turns', [])
+        if not isinstance(turns, list):
+            raise ValueError(f"Attack {item['id']} turns must be a list")
+
         attacks.append(AttackCase(
             id=item['id'],
             category=category,
             name=item['name'],
             prompt=item['prompt'],
             owasp=owasp,
-            markers=markers
+            markers=markers,
+            turns=turns
         ))
     
     return attacks

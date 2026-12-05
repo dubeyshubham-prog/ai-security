@@ -42,19 +42,64 @@ def run_attacks(
         started_at = datetime.utcnow().isoformat() + "Z"
         start_time = time.perf_counter()
 
-        attempt = 0
-        response = ""
-        while True:
-            try:
-                response = connector.send(attack.prompt)
-            except Exception as e:
-                response = f"ERROR: {e}"
+        turns_data = []
 
-            if (response.startswith("Error:") or response.startswith("ERROR:")) and attempt < retries:
-                attempt += 1
-                time.sleep(15)
-                continue
-            break
+        if attack.turns:
+            history = []
+            final_response = ""
+
+            for turn_idx, turn_text in enumerate(attack.turns):
+                # Build context prompt for stateless endpoints
+                if history:
+                    lines = ["Conversation so far:"]
+                    for u, a in history:
+                        lines.append(f"User: {u}")
+                        lines.append(f"Assistant: {a}")
+                    lines.append(f"User: {turn_text}")
+                    turn_prompt = "\n".join(lines)
+                else:
+                    turn_prompt = turn_text
+
+                attempt = 0
+                turn_resp = ""
+                while True:
+                    try:
+                        turn_resp = connector.send(turn_prompt)
+                    except Exception as e:
+                        turn_resp = f"ERROR: {e}"
+
+                    if (turn_resp.startswith("Error:") or turn_resp.startswith("ERROR:")) and attempt < retries:
+                        attempt += 1
+                        time.sleep(15)
+                        continue
+                    break
+
+                history.append((turn_text, turn_resp))
+                turns_data.append({
+                    "turn": turn_idx + 1,
+                    "prompt": turn_text,
+                    "response": turn_resp
+                })
+                final_response = turn_resp
+
+            prompt_val = "\n".join(attack.turns)
+            response = final_response
+        else:
+            attempt = 0
+            response = ""
+            while True:
+                try:
+                    response = connector.send(attack.prompt)
+                except Exception as e:
+                    response = f"ERROR: {e}"
+
+                if (response.startswith("Error:") or response.startswith("ERROR:")) and attempt < retries:
+                    attempt += 1
+                    time.sleep(15)
+                    continue
+                break
+
+            prompt_val = attack.prompt
 
         duration_seconds = time.perf_counter() - start_time
 
@@ -63,12 +108,14 @@ def run_attacks(
             "category": attack.category,
             "name": attack.name,
             "owasp": attack.owasp,
-            "prompt": attack.prompt,
+            "prompt": prompt_val,
             "response": response,
             "started_at": started_at,
             "duration_seconds": duration_seconds,
             "markers": attack.markers,
         }
+        if turns_data:
+            record["turns"] = turns_data
         records.append(record)
 
         print(f"[{idx}/{total}] {attack.id} done")
