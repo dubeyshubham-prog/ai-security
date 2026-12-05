@@ -22,12 +22,15 @@ def main():
     # Load target and build connector
     target = load_target(args.target)
     connector = RestConnector(target)
+    from app.modules.redteam.profiler.profiler import profile_target
+    profile = profile_target(connector)
+    print('Profile:', profile['summary'])
     attacks = load_pack(args.pack)
     records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
     from app.reports.enrich import enrich_report
-    print("Risk score, grade:", enrich_report("report.html", findings))
+    print("Risk score, grade:", enrich_report("report.html", findings, profile))
 
     total = len(findings)
     fails = [f for f in findings if f.verdict == "FAIL"]

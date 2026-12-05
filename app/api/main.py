@@ -49,6 +49,9 @@ def _run(scan_id, req):
             st["done"] = done
             st["total"] = total
 
+        from app.modules.redteam.profiler.profiler import profile_target
+        profile = profile_target(RestConnector(target))
+        st['profile'] = profile['summary']
         records, _ = run_attacks(RestConnector(target), attacks, limit=req.limit, progress=progress)
         findings = judge_all(records, target.secrets, False)
         OUT.mkdir(exist_ok=True)
@@ -67,7 +70,7 @@ def _run(scan_id, req):
             for f in findings
         ]
         from app.reports.enrich import enrich_report
-        st["risk_score"], st["grade"] = enrich_report(str(OUT / f"{scan_id}.html"), findings)
+        st["risk_score"], st["grade"] = enrich_report(str(OUT / f"{scan_id}.html"), findings, profile)
         st["status"] = "done"
     except Exception as e:
         st["status"] = "failed"

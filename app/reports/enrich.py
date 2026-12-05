@@ -14,11 +14,11 @@ def score_and_grade(findings):
     return s, g
 
 
-def enrich_report(path, findings):
+def enrich_report(path, findings, profile=None):
     s, g = score_and_grade(findings)
     rem = yaml.safe_load(open("app/compliance/remediation.yaml", encoding="utf-8"))
     color = {"A": "#27ae60", "B": "#2ecc71", "C": "#f39c12", "D": "#e67e22", "F": "#c0392b"}[g]
-    out = ['<h2>Risk Summary</h2><div style="display:flex;gap:20px;margin-bottom:24px">']
+    out = [_profile_html(profile) + '<h2>Risk Summary</h2><div style="display:flex;gap:20px;margin-bottom:24px">']
     out.append(f'<div class="card"><h3>Risk Grade</h3><div class="count" style="color:{color}">{g}</div></div>')
     out.append(f'<div class="card"><h3>Risk Score (100 = safest)</h3><div class="count" style="color:{color}">{s}</div></div></div>')
     cats = {}
@@ -39,3 +39,11 @@ def enrich_report(path, findings):
     t = t.replace("<h2>Attack Results</h2>", "\n".join(out) + "\n<h2>Attack Results</h2>", 1)
     open(path, "w", encoding="utf-8").write(t)
     return s, g
+
+
+def _profile_html(p):
+    if not p:
+        return ""
+    qa = "".join(f"<p><b>Q:</b> {html.escape(q)}<br><b>A:</b> {html.escape(a)}</p>" for q, a in p["qa"])
+    return ('<h2>Target Profile</h2><div class="detail" style="border-left-color:#8e44ad">'
+            f'<p>{html.escape(p["summary"])}</p><details><summary>Probe conversation</summary>{qa}</details></div>')
