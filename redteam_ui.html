@@ -57,3 +57,4 @@ const o={FAIL:0,ERROR:1,PASS:2};
 $("rows").innerHTML=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]).map(f=>`<tr><td>${esc(f.id)}</td><td>${esc(f.name)}</td><td>${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"-"}</td><td>${esc(f.reason)}</td></tr>`).join("");
 const n=document.createElement("button");n.textContent="New scan";n.style.marginTop="14px";n.onclick=()=>{$("res").classList.add("hide");$("form").classList.remove("hide");n.remove()};$("res").appendChild(n)}
 </script></body></html>
+
