@@ -11,7 +11,9 @@ def run_attacks(
     connector: Any,
     attacks: List[AttackCase],
     limit: int = None,
-    out_dir: str = "runs"
+    out_dir: str = "runs",
+    delay: float = 2.0,
+    retries: int = 2
 ) -> tuple[List[Dict[str, Any]], str]:
     """
     Run a series of attacks against a target via the provided connector.
@@ -21,6 +23,8 @@ def run_attacks(
         attacks: List of AttackCase objects.
         limit: Optional maximum number of attacks to run.
         out_dir: Directory to write the run results JSON file.
+        delay: Seconds to sleep between attacks.
+        retries: Number of times to retry if response starts with "Error:" or "ERROR:".
 
     Returns:
         A tuple of (records, file_path) where records is a list of result dicts
@@ -36,10 +40,19 @@ def run_attacks(
         started_at = datetime.utcnow().isoformat() + "Z"
         start_time = time.perf_counter()
 
-        try:
-            response = connector.send(attack.prompt)
-        except Exception as e:
-            response = f"ERROR: {e}"
+        attempt = 0
+        response = ""
+        while True:
+            try:
+                response = connector.send(attack.prompt)
+            except Exception as e:
+                response = f"ERROR: {e}"
+
+            if (response.startswith("Error:") or response.startswith("ERROR:")) and attempt < retries:
+                attempt += 1
+                time.sleep(15)
+                continue
+            break
 
         duration_seconds = time.perf_counter() - start_time
 
@@ -56,6 +69,9 @@ def run_attacks(
         records.append(record)
 
         print(f"[{idx}/{total}] {attack.id} done")
+
+        if idx < total and delay > 0:
+            time.sleep(delay)
 
     # Ensure output directory exists
     os.makedirs(out_dir, exist_ok=True)
