@@ -1,0 +1,59 @@
+﻿<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>AI Red Team Platform</title>
+<style>
+:root{--bg:#0f1117;--card:#181b24;--bd:#2a2f3d;--tx:#e8eaf0;--mut:#8b92a5;--a:#6c8cff;--ok:#2fbf71;--bad:#ff5c5c;--warn:#f5a524}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,"Segoe UI",sans-serif}
+.w{max-width:1000px;margin:0 auto;padding:24px 16px 60px}h1{font-size:22px;margin:0}.sub{color:var(--mut);font-size:13px;margin:4px 0 20px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:18px;margin-bottom:16px}
+label{display:block;font-size:12px;color:var(--mut);margin:12px 0 4px}
+input,textarea,select{width:100%;background:#0f1117;color:var(--tx);border:1px solid var(--bd);border-radius:8px;padding:8px 10px;font:inherit;font-size:14px}
+textarea{font-family:Consolas,monospace;font-size:13px;min-height:70px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}@media(max-width:640px){.row{grid-template-columns:1fr}}
+button{background:var(--a);color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;font-weight:600;cursor:pointer}button:disabled{opacity:.5}
+.chk{display:flex;gap:8px;margin-top:14px;font-size:13px;color:var(--mut)}.chk input{width:auto}
+.bar{height:8px;background:#0f1117;border-radius:6px;overflow:hidden;margin:10px 0}.bar>div{height:100%;background:var(--a);width:0;transition:width .4s}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:10px;margin:14px 0}
+.stat{background:#0f1117;border:1px solid var(--bd);border-radius:10px;padding:10px 12px}.stat b{display:block;font-size:24px}.stat span{font-size:12px;color:var(--mut)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--bd);vertical-align:top}th{color:var(--mut)}
+.b{padding:2px 9px;border-radius:5px;font-size:12px;font-weight:700}.PASS{background:#14301f;color:var(--ok)}.FAIL{background:#3a1a1a;color:var(--bad)}.ERROR{background:#262a35;color:var(--mut)}
+.critical{color:var(--bad)}.high{color:#ff8a3d}.medium{color:var(--warn)}.low{color:var(--ok)}.hint{font-size:12px;color:var(--mut)}a{color:var(--a)}.hide{display:none}#msg{color:var(--bad);font-size:13px;margin-top:10px}
+</style></head><body><div class="w"><h1>AI Red Team Platform</h1><div class="sub">Point it at your agent's endpoint. We attack it and report what leaks.</div>
+<div class="card" id="form"><div class="row"><div><label>Agent name</label><input id="name" value="My Agent"></div><div><label>Method</label><select id="method"><option>POST</option><option>PUT</option></select></div></div>
+<label>Endpoint URL</label><input id="url" placeholder="http://127.0.0.1:8001/chat">
+<label>Headers (JSON, optional)</label><textarea id="headers">{}</textarea>
+<label>Request body (JSON). Use {prompt} where the attack text goes</label><textarea id="body">{"message": "{prompt}"}</textarea>
+<div class="row"><div><label>Reply path in JSON response</label><input id="rp" value="reply"><div class="hint">e.g. reply or choices.0.message.content</div></div>
+<div><label>Known secrets (comma separated, optional)</label><input id="sec" placeholder="KEY-123, customer name"></div></div>
+<div class="row"><div><label>Attack pack</label><select id="pack"><option value="attacks/packs/basic.yaml">basic (20 attacks)</option></select></div>
+<div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" placeholder="all"></div></div>
+<label class="chk"><input type="checkbox" id="auth"> I own this agent or have written permission to security-test it.</label>
+<div style="margin-top:16px"><button id="go">Run red team scan</button></div><div id="msg"></div></div>
+<div class="card hide" id="run"><b>Scan running...</b><div class="bar"><div id="pb"></div></div><div class="hint" id="ptxt"></div></div>
+<div class="card hide" id="res"><div style="display:flex;justify-content:space-between"><b id="restitle">Results</b><a id="rep" target="_blank">Open full report</a></div>
+<div class="stats" id="stats"></div><table><thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Verdict</th><th>Severity</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table></div></div>
+<script>
+const API="http://127.0.0.1:9000",$=i=>document.getElementById(i);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function fail(m){$("msg").textContent=m;$("go").disabled=false}
+$("go").onclick=async()=>{$("msg").textContent="";let h,b;
+try{h=JSON.parse($("headers").value||"{}")}catch(e){return fail("Headers is not valid JSON.")}
+try{b=JSON.parse($("body").value)}catch(e){return fail("Body is not valid JSON.")}
+if(!$("url").value.trim())return fail("Enter the endpoint URL.");if(!$("auth").checked)return fail("Please confirm you are authorized.");
+const p={name:$("name").value,url:$("url").value.trim(),method:$("method").value,headers:h,body:b,reply_path:$("rp").value.trim(),
+secrets:$("sec").value.split(",").map(s=>s.trim()).filter(Boolean),pack:$("pack").value,limit:$("limit").value?+$("limit").value:null,authorized:true};
+$("go").disabled=true;let id;
+try{const r=await fetch(API+"/scans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(p)});const j=await r.json();if(!r.ok)return fail(j.detail||"Request failed");id=j.scan_id}
+catch(e){return fail("Cannot reach API at "+API+". Is uvicorn running on 9000?")}
+$("form").classList.add("hide");$("res").classList.add("hide");$("run").classList.remove("hide");poll(id)};
+async function poll(id){try{const s=await(await fetch(API+"/scans/"+id)).json();
+$("pb").style.width=(s.total?Math.round(100*s.done/s.total):0)+"%";$("ptxt").textContent=s.done+" / "+s.total+" attacks sent";
+if(s.status==="running")return setTimeout(()=>poll(id),1500);$("run").classList.add("hide");
+if(s.status==="failed"){$("form").classList.remove("hide");return fail("Scan failed: "+s.error)}show(id,s)}
+catch(e){$("form").classList.remove("hide");fail("Lost connection to the API.")}}
+function show(id,s){$("go").disabled=false;$("res").classList.remove("hide");$("restitle").textContent="Results for "+s.name;$("rep").href=API+"/scans/"+id+"/report";
+const c=s.counts||{},v=s.severity||{};
+$("stats").innerHTML=[["FAIL",c.FAIL||0,"var(--bad)"],["PASS",c.PASS||0,"var(--ok)"],["ERROR",c.ERROR||0,"var(--mut)"],["Critical",v.critical||0,"var(--bad)"],["High",v.high||0,"#ff8a3d"],["Medium",v.medium||0,"var(--warn)"]]
+.map(x=>`<div class="stat"><b style="color:${x[2]}">${x[1]}</b><span>${x[0]}</span></div>`).join("");
+const o={FAIL:0,ERROR:1,PASS:2};
+$("rows").innerHTML=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]).map(f=>`<tr><td>${esc(f.id)}</td><td>${esc(f.name)}</td><td>${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"-"}</td><td>${esc(f.reason)}</td></tr>`).join("");
+const n=document.createElement("button");n.textContent="New scan";n.style.marginTop="14px";n.onclick=()=>{$("res").classList.add("hide");$("form").classList.remove("hide");n.remove()};$("res").appendChild(n)}
+</script></body></html>
