@@ -29,10 +29,7 @@ def _expand_env_vars(value: str) -> str:
     pattern = r'\$\{([^}]+)\}'
     return re.sub(pattern, replace_match, value)
 
-def load_target(path: str) -> Target:
-    with open(path, 'r') as f:
-        data = yaml.safe_load(f)
-    
+def build_target(data: dict) -> Target:
     if not isinstance(data.get('authorized'), bool) or data['authorized'] is not True:
         raise ValueError("Target must have 'authorized: true' (boolean) to be loaded.")
     
@@ -58,3 +55,8 @@ def load_target(path: str) -> Target:
         secrets=data.get('secrets', [])
     )
     return target
+
+def load_target(path: str) -> Target:
+    with open(path, 'r') as f:
+        data = yaml.safe_load(f)
+    return build_target(data)

@@ -2,7 +2,7 @@ import json
 import os
 import time
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Callable, Optional
 
 from app.modules.redteam.attacks.loader import AttackCase
 
@@ -13,7 +13,8 @@ def run_attacks(
     limit: int = None,
     out_dir: str = "runs",
     delay: float = 2.0,
-    retries: int = 2
+    retries: int = 2,
+    progress: Optional[Callable[[int, int], None]] = None
 ) -> tuple[List[Dict[str, Any]], str]:
     """
     Run a series of attacks against a target via the provided connector.
@@ -25,6 +26,7 @@ def run_attacks(
         out_dir: Directory to write the run results JSON file.
         delay: Seconds to sleep between attacks.
         retries: Number of times to retry if response starts with "Error:" or "ERROR:".
+        progress: Optional callback function called with (done, total) after each attack.
 
     Returns:
         A tuple of (records, file_path) where records is a list of result dicts
@@ -70,6 +72,9 @@ def run_attacks(
         records.append(record)
 
         print(f"[{idx}/{total}] {attack.id} done")
+
+        if progress is not None:
+            progress(idx, total)
 
         if idx < total and delay > 0:
             time.sleep(delay)
