@@ -66,6 +66,8 @@ def _run(scan_id, req):
              "verdict": f.verdict, "severity": f.severity, "reason": f.reason}
             for f in findings
         ]
+        from app.reports.enrich import enrich_report
+        st["risk_score"], st["grade"] = enrich_report(str(OUT / f"{scan_id}.html"), findings)
         st["status"] = "done"
     except Exception as e:
         st["status"] = "failed"
@@ -95,3 +97,4 @@ def get_report(scan_id: str):
     if not p.exists():
         raise HTTPException(404, "Report not ready")
     return FileResponse(p, media_type="text/html")
+

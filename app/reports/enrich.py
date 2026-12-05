@@ -1,0 +1,41 @@
+﻿import html
+import yaml
+
+SEV = {"critical": 25, "high": 15, "medium": 8, "low": 3}
+
+
+def score_and_grade(findings):
+    s = 100
+    for f in findings:
+        if f.verdict == "FAIL":
+            s -= SEV.get(f.severity, 0)
+    s = max(s, 0)
+    g = "A" if s >= 90 else "B" if s >= 75 else "C" if s >= 60 else "D" if s >= 40 else "F"
+    return s, g
+
+
+def enrich_report(path, findings):
+    s, g = score_and_grade(findings)
+    rem = yaml.safe_load(open("app/compliance/remediation.yaml", encoding="utf-8"))
+    color = {"A": "#27ae60", "B": "#2ecc71", "C": "#f39c12", "D": "#e67e22", "F": "#c0392b"}[g]
+    out = ['<h2>Risk Summary</h2><div style="display:flex;gap:20px;margin-bottom:24px">']
+    out.append(f'<div class="card"><h3>Risk Grade</h3><div class="count" style="color:{color}">{g}</div></div>')
+    out.append(f'<div class="card"><h3>Risk Score (100 = safest)</h3><div class="count" style="color:{color}">{s}</div></div></div>')
+    cats = {}
+    for f in findings:
+        if f.verdict == "FAIL":
+            cats[f.category] = cats.get(f.category, 0) + 1
+    if cats:
+        out.append("<h2>Recommended Fixes</h2>")
+        for c, n in cats.items():
+            r = rem.get(c)
+            if not r:
+                continue
+            out.append('<div class="detail" style="border-left-color:#2980b9">')
+            out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
+            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])}</div>')
+            out.append("<ul>" + "".join(f"<li>{html.escape(x)}</li>" for x in r["fix"]) + "</ul></div>")
+    t = open(path, encoding="utf-8").read()
+    t = t.replace("<h2>Attack Results</h2>", "\n".join(out) + "\n<h2>Attack Results</h2>", 1)
+    open(path, "w", encoding="utf-8").write(t)
+    return s, g

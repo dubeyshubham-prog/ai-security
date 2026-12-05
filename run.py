@@ -26,6 +26,8 @@ def main():
     records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
+    from app.reports.enrich import enrich_report
+    print("Risk score, grade:", enrich_report("report.html", findings))
 
     total = len(findings)
     fails = [f for f in findings if f.verdict == "FAIL"]
@@ -40,3 +42,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
