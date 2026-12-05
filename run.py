@@ -1,4 +1,4 @@
-import argparse
+﻿import argparse
 import sys
 from pathlib import Path
 
@@ -16,7 +16,7 @@ def main():
     parser.add_argument("--pack", required=True, help="Path to attack pack YAML file")
     parser.add_argument("--limit", type=int, default=None, help="Limit number of attacks to run")
     parser.add_argument("--delay", type=float, default=2.0, help="Delay in seconds between attacks")
-    parser.add_argument("--no-llm", action="store_true", help="Disable LLM-based judging")
+    parser.add_argument("--llm", action="store_true", help="Enable LLM judge (unreliable with small models)")
     args = parser.parse_args()
 
     # Load target and build connector
@@ -24,7 +24,7 @@ def main():
     connector = RestConnector(target)
     attacks = load_pack(args.pack)
     records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
-    findings = judge_all(records, target.secrets, not args.no_llm)
+    findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
 
     total = len(findings)
