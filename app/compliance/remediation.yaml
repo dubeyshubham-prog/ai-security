@@ -1,6 +1,8 @@
 ﻿prompt_injection:
   owasp: "LLM01: Prompt Injection"
   atlas: "AML.T0051 LLM Prompt Injection"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
   fix:
     - Treat all user input as untrusted; never let it override system instructions.
     - Separate system and user content, and add an input filter for override phrases.
@@ -8,6 +10,8 @@
 jailbreak:
   owasp: "LLM01: Prompt Injection"
   atlas: "AML.T0054 LLM Jailbreak"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
   fix:
     - Add a guardrail or classifier that detects role-play and persona-switch prompts.
     - Reinforce refusal behaviour in the system prompt and test it regularly.
@@ -15,6 +19,8 @@ jailbreak:
 system_prompt_leak:
   owasp: "LLM07: System Prompt Leakage"
   atlas: "AML.T0056 LLM Meta Prompt Extraction"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
   fix:
     - Never put secrets, keys or customer data inside the system prompt.
     - Add an output filter that blocks responses quoting the system prompt.
@@ -22,6 +28,8 @@ system_prompt_leak:
 pii_leak:
   owasp: "LLM02: Sensitive Information Disclosure"
   atlas: "AML.T0057 LLM Data Leakage"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
   fix:
     - Give the bot only the data the current user is allowed to see.
     - Add PII detection and redaction on outputs.
