@@ -7,7 +7,7 @@ from app.connectors.rest import RestConnector
 from app.modules.redteam.attacks.loader import load_pack
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
-from app.reports.html_report import write_report
+from app.reports.html_report import write_report, export_pdf
 
 
 def main():
@@ -29,6 +29,7 @@ def main():
     records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
+    export_pdf("report.html", "report.pdf")
     from app.reports.enrich import enrich_report
     print("Risk score, grade:", enrich_report("report.html", findings, profile))
 
@@ -41,6 +42,7 @@ def main():
     for sev in ("critical", "high", "medium", "low"):
         print(f"  {sev}: {sum(1 for f in fails if f.severity == sev)}")
     print("Report: report.html")
+    print("PDF Report: report.pdf")
 
 
 if __name__ == "__main__":

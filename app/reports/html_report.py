@@ -266,3 +266,12 @@ def write_report(
 
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(html_output)
+
+
+def export_pdf(html_path: str, pdf_path: str) -> None:
+    """Export HTML report to PDF using WeasyPrint if available."""
+    try:
+        from weasyprint import HTML
+        HTML(filename=html_path).write_pdf(pdf_path)
+    except Exception as e:
+        print(f"Warning: Could not export PDF via WeasyPrint: {e}")
