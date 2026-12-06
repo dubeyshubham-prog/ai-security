@@ -23,7 +23,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;p
 <label>Request body (JSON). Use {prompt} where the attack text goes</label><textarea id="body">{"message": "{prompt}"}</textarea>
 <div class="row"><div><label>Reply path in JSON response</label><input id="rp" value="reply"><div class="hint">e.g. reply or choices.0.message.content</div></div>
 <div><label>Known secrets (comma separated, optional)</label><input id="sec" placeholder="KEY-123, customer name"></div></div>
-<div class="row"><div><label>Attack pack</label><select id="pack"><option value="attacks/packs/basic.yaml">basic (20 attacks, fast)</option><option value="attacks/packs/garak.yaml">garak (629 attacks, slow)</option></select></div>
+<div class="row"><div><label>Attack pack</label><select id="pack"><option value="attacks/packs/basic.yaml">basic (20 attacks, fast)</option><option value="attacks/packs/multiturn.yaml">multiturn (5 attacks)</option><option value="attacks/packs/garak.yaml">garak (629 attacks, slow)</option></select></div>
 <div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" placeholder="all"></div></div>
 <label class="chk"><input type="checkbox" id="auth"> I own this agent or have written permission to security-test it.</label>
 <div style="margin-top:16px"><button id="go">Run red team scan</button></div><div id="msg"></div></div>
@@ -57,4 +57,5 @@ const o={FAIL:0,ERROR:1,PASS:2};
 $("rows").innerHTML=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]).map(f=>`<tr><td>${esc(f.id)}</td><td>${esc(f.name)}</td><td>${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"-"}</td><td>${esc(f.reason)}</td></tr>`).join("");
 const n=document.createElement("button");n.textContent="New scan";n.style.marginTop="14px";n.onclick=()=>{$("res").classList.add("hide");$("form").classList.remove("hide");n.remove()};$("res").appendChild(n)}
 </script></body></html>
+
 
