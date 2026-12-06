@@ -7,7 +7,13 @@ load_dotenv()
 
 PROVIDER = os.getenv("LLM_PROVIDER", "openrouter").lower()
 
-if PROVIDER == "ollama":
+if PROVIDER == "gemini":
+    _key = os.getenv("GEMINI_API_KEY")
+    _base = "https://generativelanguage.googleapis.com/v1beta/openai/"
+    _default = "gemini-3.5-flash-lite"
+    if not _key:
+        raise RuntimeError("GEMINI_API_KEY not found in .env")
+elif PROVIDER == "ollama":
     _key, _base = "ollama", "http://localhost:11434/v1"
     _default = "llama3.2:3b"
 else:
