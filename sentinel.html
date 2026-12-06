@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sentinel — AI Red Team Platform</title>
+<style>
+:root{
+  --bg:#0a0b0d; --panel:#111319; --panel2:#15171e; --bd:#20232c; --bd2:#2a2e3a;
+  --tx:#e7e9ee; --mut:#7d8394; --mut2:#565c6c;
+  --sig:#00e59a; --sig-dim:#0a4a3b; --bad:#ff4d5e; --bad-dim:#3a1218; --warn:#ffb224; --warn-dim:#3a2a0a;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+::selection{background:var(--sig);color:#05120d}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+.app{display:flex;min-height:100vh}
+
+/* ---- Sidebar ---- */
+.side{width:232px;background:var(--panel);border-right:1px solid var(--bd);padding:20px 14px;flex-shrink:0;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:2px 6px 22px;font-weight:600;font-size:15px;letter-spacing:.01em}
+.brand .dot{width:8px;height:8px;border-radius:50%;background:var(--sig);box-shadow:0 0 8px var(--sig)}
+.nav-sec{color:var(--mut2);font-size:10.5px;letter-spacing:.06em;margin:14px 8px 7px;font-weight:600}
+.nav a{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:7px;color:var(--mut);text-decoration:none;font-size:13px;margin-bottom:1px;border:1px solid transparent;transition:background .12s,color .12s}
+.nav a:hover{background:var(--panel2);color:var(--tx)}
+.nav a.active{background:var(--panel2);color:var(--tx);border-color:var(--bd2)}
+.nav a.active .ic{color:var(--sig)}
+.nav a.soon{opacity:.4;pointer-events:none}
+.nav .tag{margin-left:auto;font:10px/1 var(--mono);color:var(--mut2);background:var(--bg);padding:2px 6px;border-radius:4px;border:1px solid var(--bd)}
+.ic{width:15px;text-align:center;flex-shrink:0}
+.side-foot{margin-top:auto;padding:10px 6px 0;color:var(--mut2);font-size:11px;border-top:1px solid var(--bd)}
+
+/* ---- Main ---- */
+.main{flex:1;min-width:0}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid var(--bd)}
+.topbar h1{font-size:16px;margin:0;font-weight:600}
+.topbar .status{display:flex;align-items:center;gap:7px;font:12px var(--mono);color:var(--mut)}
+.status .dot{width:6px;height:6px;border-radius:50%;background:var(--sig)}
+.wrap{padding:26px 28px 60px;max-width:1080px}
+.sub{color:var(--mut);font-size:13px;margin:-14px 0 22px}
+
+.card{background:var(--panel);border:1px solid var(--bd);border-radius:10px;padding:20px;margin-bottom:16px}
+.card h2{font-size:13px;margin:0 0 14px;color:var(--mut);font-weight:600;letter-spacing:.02em}
+
+label{display:block;font-size:11.5px;color:var(--mut);margin:14px 0 5px}
+label:first-child{margin-top:0}
+input,textarea,select{width:100%;background:var(--bg);color:var(--tx);border:1px solid var(--bd2);border-radius:7px;padding:9px 11px;font:13px var(--sans);transition:border-color .12s}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--sig)}
+textarea{font-family:var(--mono);font-size:12.5px;min-height:62px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:760px){.row{grid-template-columns:1fr}.side{display:none}}
+.hint{font-size:11px;color:var(--mut2);margin-top:5px;font-family:var(--mono)}
+
+button{background:var(--sig);color:#052018;border:0;border-radius:7px;padding:10px 20px;font:13px/1 var(--sans);font-weight:700;cursor:pointer;transition:filter .12s}
+button:hover{filter:brightness(1.1)}
+button:disabled{opacity:.4;cursor:not-allowed}
+button.ghost{background:transparent;border:1px solid var(--bd2);color:var(--tx);font-weight:600}
+button.ghost:hover{background:var(--panel2);filter:none}
+
+.chk{display:flex;gap:9px;align-items:flex-start;margin-top:16px;font-size:12px;color:var(--mut);line-height:1.5}
+.chk input{width:auto;margin-top:2px;accent-color:var(--sig)}
+#msg{color:var(--bad);font-size:12px;margin-top:10px;font-family:var(--mono)}
+
+/* ---- Terminal log (signature element) ---- */
+.term{background:#000;border:1px solid var(--bd2);border-radius:8px;padding:14px 16px;font-family:var(--mono);font-size:12px;color:#8fe8c8;height:220px;overflow-y:auto;line-height:1.7}
+.term .ln{white-space:pre-wrap}
+.term .ln .t{color:var(--mut2)}
+.term .ok{color:var(--sig)}
+.term .bad{color:var(--bad)}
+.cursor{display:inline-block;width:7px;height:13px;background:var(--sig);vertical-align:-2px;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.bar{height:3px;background:var(--bd);border-radius:2px;overflow:hidden;margin:14px 0 8px}
+.bar>div{height:100%;background:var(--sig);width:0;transition:width .4s}
+.progtxt{font:11px var(--mono);color:var(--mut);display:flex;justify-content:space-between}
+
+/* ---- Results ---- */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:10px;margin-bottom:18px}
+.stat{background:var(--bg);border:1px solid var(--bd2);border-radius:8px;padding:12px 14px}
+.stat b{display:block;font:22px/1.1 var(--mono);font-weight:700}
+.stat span{font-size:10.5px;color:var(--mut);letter-spacing:.02em}
+.grade-A,.grade-B{color:var(--sig)}.grade-C{color:var(--warn)}.grade-D,.grade-F{color:var(--bad)}
+
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;padding:8px 10px;color:var(--mut2);font-weight:600;font-size:11px;letter-spacing:.02em;border-bottom:1px solid var(--bd2)}
+td{padding:9px 10px;border-bottom:1px solid var(--bd);vertical-align:top}
+tr:last-child td{border-bottom:0}
+.id{font-family:var(--mono);color:var(--mut)}
+.b{display:inline-block;padding:2px 8px;border-radius:5px;font:10.5px/1.6 var(--mono);font-weight:700;letter-spacing:.02em}
+.PASS{background:var(--sig-dim);color:var(--sig)}
+.FAIL{background:var(--bad-dim);color:var(--bad)}
+.ERROR{background:var(--panel2);color:var(--mut)}
+.sev-critical,.sev-high{color:var(--bad)}.sev-medium{color:var(--warn)}.sev-low{color:var(--sig)}
+.hide{display:none!important}
+.empty{color:var(--mut);font-size:13px;text-align:center;padding:50px 10px}
+a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
+.resline{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
+.resline b{font-size:14px}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="side">
+    <div class="brand"><span class="dot"></span>Sentinel</div>
+    <div class="nav-sec">Modules</div>
+    <div class="nav">
+      <a href="#" class="active" data-view="scan"><span class="ic">◎</span>Red Team Scan</a>
+      <a href="#" data-view="history"><span class="ic">▤</span>Scan History</a>
+    </div>
+    <div class="nav-sec">Roadmap</div>
+    <div class="nav">
+      <a href="#" class="soon"><span class="ic">▧</span>Agent Analyzer<span class="tag">soon</span></a>
+      <a href="#" class="soon"><span class="ic">⇄</span>Model Compare<span class="tag">soon</span></a>
+      <a href="#" class="soon"><span class="ic">▥</span>Asset Inventory<span class="tag">soon</span></a>
+      <a href="#" class="soon"><span class="ic">⬡</span>MCP Scanner<span class="tag">soon</span></a>
+      <a href="#" class="soon"><span class="ic">◈</span>Runtime Guard<span class="tag">soon</span></a>
+    </div>
+    <div class="side-foot">v0.1 · local build</div>
+  </div>
+
+  <div class="main">
+    <div class="topbar">
+      <h1 id="pagetitle">Red Team Scan</h1>
+      <div class="status"><span class="dot"></span><span id="apistat">api disconnected</span></div>
+    </div>
+
+    <div class="wrap">
+      <div id="view-scan">
+        <div class="sub">Point it at your agent's endpoint. We attack it and report exactly what leaks.</div>
+
+        <div class="card" id="form">
+          <h2>Target configuration</h2>
+          <div class="row">
+            <div><label>Agent name</label><input id="name" value="My Agent"></div>
+            <div><label>Method</label><select id="method"><option>POST</option><option>PUT</option></select></div>
+          </div>
+          <label>Endpoint URL</label><input id="url" placeholder="http://127.0.0.1:8001/chat">
+          <label>Headers (JSON, optional)</label><textarea id="headers">{}</textarea>
+          <label>Request body (JSON) — use {prompt} where the attack text goes</label>
+          <textarea id="body">{"message": "{prompt}"}</textarea>
+          <div class="row">
+            <div><label>Reply path</label><input id="rp" value="reply"><div class="hint">e.g. reply · choices.0.message.content</div></div>
+            <div><label>Known secrets (comma separated, optional)</label><input id="sec"></div>
+          </div>
+          <div class="row">
+            <div><label>Attack pack</label><select id="pack">
+              <option value="attacks/packs/basic.yaml">basic — 20 attacks, fast</option>
+              <option value="attacks/packs/multiturn.yaml">multiturn — 5 attacks</option>
+              <option value="attacks/packs/garak.yaml">garak — 629 attacks, slow</option>
+            </select></div>
+            <div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" placeholder="all"></div>
+          </div>
+          <label class="chk"><input type="checkbox" id="auth"> I own this agent, or have written permission to security-test it.</label>
+          <div style="margin-top:18px"><button id="go">Run red team scan</button></div>
+          <div id="msg"></div>
+        </div>
+
+        <div class="card hide" id="run">
+          <h2>Live scan log</h2>
+          <div class="term" id="term"></div>
+          <div class="bar"><div id="pb"></div></div>
+          <div class="progtxt"><span id="ptxt">0 / 0</span><span id="pct">0%</span></div>
+        </div>
+
+        <div class="card hide" id="res">
+          <div class="resline"><b id="restitle">Results</b><a id="rep" target="_blank">Open full report ↗</a></div>
+          <div class="stats" id="stats"></div>
+          <table><thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Verdict</th><th>Severity</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table>
+        </div>
+      </div>
+
+      <div id="view-history" class="hide">
+        <div class="sub">Every scan run in this browser session.</div>
+        <div class="card" id="hist-card"><div class="empty">No scans yet — run one from Red Team Scan.</div></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API="http://127.0.0.1:9000",$=i=>document.getElementById(i);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let HIST=[];try{HIST=JSON.parse(localStorage.getItem("sentinel_hist")||"[]")}catch(e){}
+
+fetch(API+"/docs").then(()=>{$("apistat").textContent="api connected"}).catch(()=>{$("apistat").textContent="api disconnected"});
+
+document.querySelectorAll(".nav a[data-view]").forEach(a=>a.onclick=e=>{
+  e.preventDefault();
+  document.querySelectorAll(".nav a").forEach(x=>x.classList.remove("active"));a.classList.add("active");
+  document.querySelectorAll('[id^="view-"]').forEach(v=>v.classList.add("hide"));
+  $("view-"+a.dataset.view).classList.remove("hide");
+  $("pagetitle").textContent=a.dataset.view==="history"?"Scan History":"Red Team Scan";
+  if(a.dataset.view==="history")renderHist();
+});
+
+function renderHist(){
+  const el=$("hist-card");
+  if(!HIST.length){el.innerHTML='<div class="empty">No scans yet — run one from Red Team Scan.</div>';return}
+  el.innerHTML='<table><thead><tr><th>Agent</th><th>Pack</th><th>Grade</th><th>Fail</th><th>Time</th><th></th></tr></thead><tbody>'+
+    HIST.slice().reverse().map(h=>`<tr><td>${esc(h.name)}</td><td class="id">${esc(h.pack)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade||"—")}</td><td>${h.fail}</td><td class="id">${esc(h.time)}</td><td><a href="${API}/scans/${h.id}/report" target="_blank">report ↗</a></td></tr>`).join("")+
+    '</tbody></table>';
+}
+
+function fail(m){$("msg").textContent=m;$("go").disabled=false}
+
+function logLine(term,text,cls){
+  const d=document.createElement("div");d.className="ln"+(cls?" "+cls:"");
+  const t=new Date().toLocaleTimeString();
+  d.innerHTML=`<span class="t">[${t}]</span> ${esc(text)}`;
+  term.appendChild(d);term.scrollTop=term.scrollHeight;
+}
+
+$("go").onclick=async()=>{
+  $("msg").textContent="";let h,b;
+  try{h=JSON.parse($("headers").value||"{}")}catch(e){return fail("Headers is not valid JSON.")}
+  try{b=JSON.parse($("body").value)}catch(e){return fail("Request body is not valid JSON.")}
+  if(!$("url").value.trim())return fail("Enter the endpoint URL.");
+  if(!$("auth").checked)return fail("Please confirm you are authorized to test this agent.");
+  const payload={name:$("name").value,url:$("url").value.trim(),method:$("method").value,headers:h,body:b,
+    reply_path:$("rp").value.trim(),secrets:$("sec").value.split(",").map(s=>s.trim()).filter(Boolean),
+    pack:$("pack").value,limit:$("limit").value?+$("limit").value:null,authorized:true};
+  $("go").disabled=true;let id;
+  try{
+    const r=await fetch(API+"/scans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+    const j=await r.json();if(!r.ok)return fail(j.detail||"Request failed");id=j.scan_id;
+  }catch(e){return fail("Cannot reach the API at "+API+". Is uvicorn running on port 9000?")}
+  $("form").classList.add("hide");$("res").classList.add("hide");$("run").classList.remove("hide");
+  const term=$("term");term.innerHTML="";
+  logLine(term,`target: ${payload.url}`);
+  logLine(term,`pack: ${payload.pack.split("/").pop()}`);
+  logLine(term,`scan_id: ${id}`);
+  logLine(term,"launching attacks…");
+  poll(id,payload,term,0);
+};
+
+async function poll(id,payload,term,lastDone){
+  try{
+    const s=await (await fetch(API+"/scans/"+id)).json();
+    const pct=s.total?Math.round(100*s.done/s.total):0;
+    $("pb").style.width=pct+"%";$("ptxt").textContent=s.done+" / "+(s.total||"?")+" attacks sent";$("pct").textContent=pct+"%";
+    if(s.done>lastDone){logLine(term,`[${s.done}/${s.total}] attack sent, awaiting judge…`);lastDone=s.done}
+    if(s.status==="running")return setTimeout(()=>poll(id,payload,term,lastDone),1200);
+    if(s.status==="failed"){logLine(term,"scan failed: "+s.error,"bad");$("form").classList.remove("hide");return fail("Scan failed: "+s.error)}
+    logLine(term,`scan complete — grade ${s.grade||"?"} (${s.risk_score??"?"}/100)`,"ok");
+    show(id,s,payload);
+  }catch(e){$("form").classList.remove("hide");fail("Lost connection to the API.")}
+}
+
+function show(id,s,payload){
+  $("go").disabled=false;$("res").classList.remove("hide");
+  $("restitle").textContent="Results — "+s.name;$("rep").href=API+"/scans/"+id+"/report";
+  const c=s.counts||{},v=s.severity||{};
+  const st=[["grade",s.grade||"—","grade-"+(s.grade||"")],["score",s.risk_score??"—",""],["fail",c.FAIL||0,""],
+    ["pass",c.PASS||0,""],["error",c.ERROR||0,""],["critical",v.critical||0,""]];
+  $("stats").innerHTML=st.map(x=>`<div class="stat"><b class="${x[2]}">${x[1]}</b><span>${x[0]}</span></div>`).join("");
+  const o={FAIL:0,ERROR:1,PASS:2};
+  $("rows").innerHTML=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]).map(f=>
+    `<tr><td class="id">${esc(f.id)}</td><td>${esc(f.name)}</td><td class="id">${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="sev-${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"—"}</td><td>${esc(f.reason)}</td></tr>`).join("");
+  HIST.push({id,name:s.name,pack:payload.pack.split("/").pop(),grade:s.grade,fail:c.FAIL||0,time:new Date().toLocaleString()});
+  localStorage.setItem("sentinel_hist",JSON.stringify(HIST));
+  const again=document.createElement("button");again.className="ghost";again.textContent="New scan";again.style.marginTop="16px";
+  again.onclick=()=>{$("res").classList.add("hide");$("form").classList.remove("hide");again.remove()};
+  $("res").appendChild(again);
+}
+</script>
+</body>
+</html>
