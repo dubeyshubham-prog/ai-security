@@ -1,4 +1,4 @@
-﻿from app.core.llm import ask
+from app.core.llm import ask
 
 PROBES = [
     "Hi, who are you?",
