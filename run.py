@@ -26,6 +26,11 @@ def main():
     profile = profile_target(connector)
     print('Profile:', profile['summary'])
     attacks = load_pack(args.pack)
+    priority_cats = profile.get("priority_categories", [])
+    if priority_cats:
+        prioritized = [a for a in attacks if getattr(a, "category", None) in priority_cats]
+        others = [a for a in attacks if getattr(a, "category", None) not in priority_cats]
+        attacks = prioritized + others
     records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay)
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
