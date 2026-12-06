@@ -41,7 +41,7 @@ def enrich_report(path, findings, profile=None):
             n = sum(item["count"] for item in reason_groups.values())
             out.append('<div class="detail" style="border-left-color:#2980b9">')
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
-            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])}</div>')
+            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}</div>')
             reasons_list = []
             for item in reason_groups.values():
                 cnt_str = f" (x{item['count']})" if item['count'] > 1 else ""
@@ -61,3 +61,37 @@ def _profile_html(p):
     qa = "".join(f"<p><b>Q:</b> {html.escape(q)}<br><b>A:</b> {html.escape(a)}</p>" for q, a in p["qa"])
     return ('<h2>Target Profile</h2><div class="detail" style="border-left-color:#8e44ad">'
             f'<p>{html.escape(p["summary"])}</p><details><summary>Probe conversation</summary>{qa}</details></div>')
+
+
+def export_json(findings, risk_score, grade, out_path):
+    """Write a JSON file with scan summary and findings list for CI/CD pipeline use."""
+    import json
+    from datetime import datetime
+    
+    summary = {
+        "timestamp": datetime.utcnow().isoformat() + "Z",
+        "risk_score": risk_score,
+        "risk_grade": grade,
+        "total_findings": len(findings),
+        "failures": len([f for f in findings if f.verdict == "FAIL"]),
+        "errors": len([f for f in findings if f.verdict == "ERROR"]),
+        "passes": len([f for f in findings if f.verdict == "PASS"]),
+    }
+    
+    findings_list = []
+    for f in findings:
+        findings_list.append({
+            "category": getattr(f, "category", ""),
+            "verdict": getattr(f, "verdict", ""),
+            "severity": getattr(f, "severity", ""),
+            "reason": getattr(f, "reason", ""),
+            "evidence": getattr(f, "evidence", ""),
+        })
+    
+    data = {
+        "summary": summary,
+        "findings": findings_list,
+    }
+    
+    with open(out_path, "w", encoding="utf-8") as fp:
+        json.dump(data, fp, indent=2, ensure_ascii=False)

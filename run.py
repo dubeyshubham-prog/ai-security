@@ -35,8 +35,10 @@ def main():
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
     export_pdf("report.html", "report.pdf")
-    from app.reports.enrich import enrich_report
-    print("Risk score, grade:", enrich_report("report.html", findings, profile))
+    from app.reports.enrich import enrich_report, export_json
+    risk_score, grade = enrich_report("report.html", findings, profile)
+    print("Risk score, grade:", risk_score, grade)
+    export_json(findings, risk_score, grade, "scan_result.json")
 
     total = len(findings)
     fails = [f for f in findings if f.verdict == "FAIL"]
