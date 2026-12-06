@@ -1,4 +1,4 @@
-﻿import html
+import html
 import yaml
 
 SEV = {"critical": 25, "high": 15, "medium": 8, "low": 3}
@@ -43,8 +43,9 @@ def enrich_report(path, findings, profile=None):
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
             out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])}</div>')
             reasons_li = "".join(
+                f"<li>{html.escape(item['reason'])}{f' (x{item[\'\count\']})' if item['count'] > 1 else ''}</li>"
+                if False else
                 f"<li>{html.escape(item['reason'])}{f' (x{item[\"count\"]})' if item['count'] > 1 else ''}</li>"
-                for item in reason_groups.values()
             )
             out.append(f"<ul>{reasons_li}</ul>")
             out.append("<ul>" + "".join(f"<li>{html.escape(x)}</li>" for x in r["fix"]) + "</ul></div>")
