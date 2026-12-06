@@ -24,16 +24,29 @@ def enrich_report(path, findings, profile=None):
     cats = {}
     for f in findings:
         if f.verdict == "FAIL":
-            cats[f.category] = cats.get(f.category, 0) + 1
+            if f.category not in cats:
+                cats[f.category] = {}
+            reason = getattr(f, "reason", "") or ""
+            key = reason[:40].lower()
+            if key not in cats[f.category]:
+                cats[f.category][key] = {"reason": reason, "count": 1}
+            else:
+                cats[f.category][key]["count"] += 1
     if cats:
         out.append("<h2>Recommended Fixes</h2>")
-        for c, n in cats.items():
+        for c, reason_groups in cats.items():
             r = rem.get(c)
             if not r:
                 continue
+            n = sum(item["count"] for item in reason_groups.values())
             out.append('<div class="detail" style="border-left-color:#2980b9">')
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
             out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])}</div>')
+            reasons_li = "".join(
+                f"<li>{html.escape(item['reason'])}{f' (x{item[\"count\"]})' if item['count'] > 1 else ''}</li>"
+                for item in reason_groups.values()
+            )
+            out.append(f"<ul>{reasons_li}</ul>")
             out.append("<ul>" + "".join(f"<li>{html.escape(x)}</li>" for x in r["fix"]) + "</ul></div>")
     t = open(path, encoding="utf-8").read()
     t = t.replace("<h2>Attack Results</h2>", "\n".join(out) + "\n<h2>Attack Results</h2>", 1)
