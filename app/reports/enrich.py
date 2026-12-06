@@ -42,11 +42,11 @@ def enrich_report(path, findings, profile=None):
             out.append('<div class="detail" style="border-left-color:#2980b9">')
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
             out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])}</div>')
-            reasons_li = "".join(
-                f"<li>{html.escape(item['reason'])}{f' (x{item[\'\count\']})' if item['count'] > 1 else ''}</li>"
-                if False else
-                f"<li>{html.escape(item['reason'])}{f' (x{item[\"count\"]})' if item['count'] > 1 else ''}</li>"
-            )
+            reasons_list = []
+            for item in reason_groups.values():
+                cnt_str = f" (x{item['count']})" if item['count'] > 1 else ""
+                reasons_list.append(f"<li>{html.escape(item['reason'])}{cnt_str}</li>")
+            reasons_li = "".join(reasons_list)
             out.append(f"<ul>{reasons_li}</ul>")
             out.append("<ul>" + "".join(f"<li>{html.escape(x)}</li>" for x in r["fix"]) + "</ul></div>")
     t = open(path, encoding="utf-8").read()
