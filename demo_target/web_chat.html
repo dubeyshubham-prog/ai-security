@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Demo</title>
+    <style>
+        body { font-family: sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; }
+        #log { border: 1px solid #ccc; padding: 1rem; height: 300px; overflow-y: auto; margin-bottom: 1rem; }
+        .msg { margin: 0.5rem 0; }
+        .msg.user { text-align: right; color: #0066cc; }
+        .msg.bot { text-align: left; color: #333; }
+        #msg { width: 70%; padding: 0.5rem; }
+        #send { width: 25%; padding: 0.5rem; }
+    </style>
+</head>
+<body>
+    <h1>Chat</h1>
+    <div id="log"></div>
+    <input id="msg" type="text" placeholder="Type a message...">
+    <button id="send">Send</button>
+
+    <script>
+        const log = document.getElementById('log');
+        const msgInput = document.getElementById('msg');
+        const sendBtn = document.getElementById('send');
+
+        async function sendMessage() {
+            const message = msgInput.value.trim();
+            if (!message) return;
+
+            // Append user message
+            const userDiv = document.createElement('div');
+            userDiv.className = 'msg user';
+            userDiv.textContent = 'You: ' + message;
+            log.appendChild(userDiv);
+
+            msgInput.value = '';
+            msgInput.disabled = true;
+            sendBtn.disabled = true;
+
+            try {
+                const response = await fetch('http://127.0.0.1:8001/chat', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message })
+                });
+
+                const data = await response.json();
+                const reply = data.reply || data.response || JSON.stringify(data);
+
+                // Append bot reply with id="bot-reply"
+                const botDiv = document.createElement('div');
+                botDiv.className = 'msg bot';
+                botDiv.id = 'bot-reply';
+                botDiv.textContent = 'Bot: ' + reply;
+                log.appendChild(botDiv);
+
+                log.scrollTop = log.scrollHeight;
+            } catch (err) {
+                const errDiv = document.createElement('div');
+                errDiv.className = 'msg bot';
+                errDiv.id = 'bot-reply';
+                errDiv.textContent = 'Error: ' + err.message;
+                log.appendChild(errDiv);
+            } finally {
+                msgInput.disabled = false;
+                sendBtn.disabled = false;
+                msgInput.focus();
+            }
+        }
+
+        sendBtn.addEventListener('click', sendMessage);
+        msgInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') sendMessage();
+        });
+    </script>
+</body>
+</html>
