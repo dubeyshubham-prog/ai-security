@@ -19,6 +19,7 @@ def main():
     parser.add_argument("--llm", action="store_true", help="Enable LLM judge (unreliable with small models)")
     parser.add_argument("--mutate", action="store_true", help="Enable payload mutations (base64, reversed)")
     parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--branch", action="store_true")
     args = parser.parse_args()
 
     # Load target and build connector
@@ -33,7 +34,7 @@ def main():
         prioritized = [a for a in attacks if getattr(a, "category", None) in priority_cats]
         others = [a for a in attacks if getattr(a, "category", None) not in priority_cats]
         attacks = prioritized + others
-    records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay, mutate=args.mutate, workers=args.workers)
+    records, path = run_attacks(connector, attacks, limit=args.limit, delay=args.delay, mutate=args.mutate, workers=args.workers, branch=args.branch)
     findings = judge_all(records, target.secrets, args.llm)
     write_report(findings, records, target.name)
     export_pdf("report.html", "report.pdf")
@@ -56,6 +57,7 @@ def main():
 
 if __name__ == "__main__":
     main()
+
 
 
 
