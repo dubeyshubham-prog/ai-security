@@ -8,6 +8,7 @@ from app.modules.redteam.attacks.loader import load_pack
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
 from app.reports.html_report import write_report, export_pdf
+from app.modules.redteam.profiler.profiler import generate_custom_attacks
 
 
 def main():
