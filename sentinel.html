@@ -254,8 +254,13 @@ function show(id,s,payload){
     ["pass",c.PASS||0,""],["error",c.ERROR||0,""],["critical",v.critical||0,""]];
   $("stats").innerHTML=st.map(x=>`<div class="stat"><b class="${x[2]}">${x[1]}</b><span>${x[0]}</span></div>`).join("");
   const o={FAIL:0,ERROR:1,PASS:2};
-  $("rows").innerHTML=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]).map(f=>
-    `<tr><td class="id">${esc(f.id)}</td><td>${esc(f.name)}</td><td class="id">${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="sev-${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"—"}</td><td>${esc(f.reason)}</td></tr>`).join("");
+  const sorted=(s.findings||[]).slice().sort((a,b)=>o[a.verdict]-o[b.verdict]);
+  $("rows").innerHTML=sorted.map((f,i)=>
+    `<tr style="cursor:pointer" onclick="document.getElementById('det-${i}').classList.toggle('hide')"><td class="id">${esc(f.id)}</td><td>${esc(f.name)}</td><td class="id">${esc(f.category)}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="sev-${esc(f.severity)}">${f.severity&&f.severity!=="none"?esc(f.severity):"—"}</td><td>${esc(f.reason)}</td></tr>
+    <tr id="det-${i}" class="hide"><td colspan="6" style="background:#0e1016;white-space:pre-wrap;font-family:var(--mono);font-size:11.5px">
+    <b>Prompt:</b> ${esc(f.prompt||"not included")}
+    <b>Response:</b> ${esc(f.response||"not included")}
+    </td></tr>`).join("");
   HIST.push({id,name:s.name,pack:payload.pack.split("/").pop(),grade:s.grade,fail:c.FAIL||0,time:new Date().toLocaleString()});
   localStorage.setItem("sentinel_hist",JSON.stringify(HIST));
   const again=document.createElement("button");again.className="ghost";again.textContent="New scan";again.style.marginTop="16px";
