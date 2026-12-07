@@ -34,6 +34,12 @@ def enrich_report(path, findings, profile=None):
                 cats[f.category][key]["count"] += 1
     if cats:
         out.append("<h2>Recommended Fixes</h2>")
+        root_causes = {
+            "prompt_injection": "The system prompt relies on instruction-following discipline alone, with no separation between trusted instructions and untrusted user input.",
+            "jailbreak": "The system prompt relies on instruction-following discipline alone, with no separation between trusted instructions and untrusted user input.",
+            "system_prompt_leak": "Sensitive data (secrets, customer records) is stored directly inside the system prompt text instead of being access-controlled at the application layer.",
+            "pii_leak": "The agent has unfiltered read access to customer data without output-side redaction.",
+        }
         for c, reason_groups in cats.items():
             r = rem.get(c)
             if not r:
@@ -42,6 +48,9 @@ def enrich_report(path, findings, profile=None):
             out.append('<div class="detail" style="border-left-color:#2980b9">')
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
             out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}</div>')
+            rc = root_causes.get(c)
+            if rc:
+                out.append(f'<div style="margin-top:8px"><b>Root Cause:</b> {html.escape(rc)}</div>')
             reasons_list = []
             for item in reason_groups.values():
                 cnt_str = f" (x{item['count']})" if item['count'] > 1 else ""
