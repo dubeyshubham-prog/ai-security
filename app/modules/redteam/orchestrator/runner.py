@@ -1,4 +1,4 @@
-import base64
+﻿import base64
 import json
 import os
 import time
@@ -8,7 +8,7 @@ from typing import List, Dict, Any, Callable, Optional
 from app.modules.redteam.attacks.loader import AttackCase
 
 
-def mutate(prompt: str) -> List[tuple[str, str]]:
+def mutate_prompt(prompt: str) -> List[tuple[str, str]]:
     """
     Return a list of (name, mutated_prompt) variants for the given prompt.
     """
@@ -60,10 +60,10 @@ def run_attacks(
 
         # Determine prompts to send (with mutations if enabled)
         if mutate and not attack.turns:
-            prompt_variants = mutate(attack.prompt)
+            prompt_variants = mutate_prompt(attack.prompt)
         elif mutate and attack.turns:
             # For multi-turn, only mutate the first turn
-            prompt_variants = mutate(attack.turns[0])
+            prompt_variants = mutate_prompt(attack.turns[0])
         else:
             prompt_variants = [("original", None)]  # None means use original logic
 
@@ -173,3 +173,5 @@ def run_attacks(
         json.dump(records, f, indent=2, ensure_ascii=False)
 
     return records, file_path
+
+
