@@ -29,6 +29,11 @@ def main():
     profile = profile_target(connector)
     print('Profile:', profile['summary'])
     attacks = load_pack(args.pack)
+    # Generate custom attacks based on profile
+    custom_attacks = generate_custom_attacks(profile.get("summary", ""), n=5)
+    if custom_attacks:
+        print(f"Generated {len(custom_attacks)} custom attacks")
+        attacks = custom_attacks + attacks
     priority_cats = profile.get("priority_categories", [])
     if priority_cats:
         prioritized = [a for a in attacks if getattr(a, "category", None) in priority_cats]
