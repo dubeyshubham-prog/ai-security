@@ -186,19 +186,21 @@ def run_attacks(
 
                 prompt_val = "\n".join(attack.turns)
                 response = final_response
+                branches_data = None
                 if branch and all_branches:
-                    record["branches"] = [
+                    branches_data = [
                         {"round": r, "prompt": p, "response": resp} for r, p, resp in all_branches
                     ]
             else:
                 # Single-turn attack
                 current_prompt = mut_prompt if mut_prompt is not None else attack.prompt
 
+                branches_data = None
                 if branch:
                     # Use dynamic branching
                     branches = branch_attack(connector, current_prompt, attack.markers)
                     response = branches[-1][2]  # Last response
-                    record["branches"] = [
+                    branches_data = [
                         {"round": r, "prompt": p, "response": resp} for r, p, resp in branches
                     ]
                 else:
@@ -234,6 +236,8 @@ def run_attacks(
             }
             if mut_turns_data:
                 record["turns"] = mut_turns_data
+            if branches_data:
+                record["branches"] = branches_data
             attack_records.append(record)
 
             print(f"[{attack_idx}/{total}] {attack.id} ({mut_name}) done")
