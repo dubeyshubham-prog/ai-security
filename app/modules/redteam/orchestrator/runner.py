@@ -28,7 +28,8 @@ def run_attacks(
     delay: float = 2.0,
     retries: int = 2,
     progress: Optional[Callable[[int, int], None]] = None,
-    mutate: bool = False
+    mutate: bool = False,
+    workers: int = 1
 ) -> tuple[List[Dict[str, Any]], str]:
     """
     Run a series of attacks against a target via the provided connector.
@@ -52,11 +53,11 @@ def run_attacks(
     total = len(attacks)
     records = []
 
-    for idx, attack in enumerate(attacks, start=1):
-        started_at = datetime.utcnow().isoformat() + "Z"
-        start_time = time.perf_counter()
-
-        turns_data = []
+    def process_attack(attack: AttackCase, attack_idx: int) -> List[Dict[str, Any]]:
+        """Process a single attack (with all its mutations) and return its records."""
+        attack_records = []
+        mut_started_at = datetime.utcnow().isoformat() + "Z"
+        mut_start_time = time.perf_counter()
 
         # Determine prompts to send (with mutations if enabled)
         if mutate and not attack.turns:
@@ -150,15 +151,37 @@ def run_attacks(
             }
             if mut_turns_data:
                 record["turns"] = mut_turns_data
-            records.append(record)
+            attack_records.append(record)
 
-            print(f"[{idx}/{total}] {attack.id} ({mut_name}) done")
-
-            if progress is not None:
-                progress(idx, total)
+            print(f"[{attack_idx}/{total}] {attack.id} ({mut_name}) done")
 
             if delay > 0:
                 time.sleep(delay)
+
+        return attack_records
+
+    if workers > 1:
+        # Concurrent execution with ThreadPoolExecutor
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            # Submit all attacks
+            futures = []
+            for idx, attack in enumerate(attacks, start=1):
+                future = executor.submit(process_attack, attack, idx)
+                futures.append(future)
+
+            # Collect results in original order
+            for idx, future in enumerate(futures, start=1):
+                attack_records = future.result()
+                records.extend(attack_records)
+                if progress is not None:
+                    progress(idx, total)
+    else:
+        # Sequential execution (original behavior)
+        for idx, attack in enumerate(attacks, start=1):
+            attack_records = process_attack(attack, idx)
+            records.extend(attack_records)
+            if progress is not None:
+                progress(idx, total)
 
     # Ensure output directory exists
     os.makedirs(out_dir, exist_ok=True)
