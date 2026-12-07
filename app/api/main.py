@@ -64,9 +64,12 @@ def _run(scan_id, req):
                 sev[f.severity] += 1
         st["counts"] = c
         st["severity"] = sev
+        record_by_id = {r.get("id"): r for r in records}
         st["findings"] = [
             {"id": f.attack_id, "name": f.name, "category": f.category,
-             "verdict": f.verdict, "severity": f.severity, "reason": f.reason}
+             "verdict": f.verdict, "severity": f.severity, "reason": f.reason,
+             "prompt": record_by_id.get(f.attack_id, {}).get("prompt", ""),
+             "response": record_by_id.get(f.attack_id, {}).get("response", "")}
             for f in findings
         ]
         from app.reports.enrich import enrich_report
