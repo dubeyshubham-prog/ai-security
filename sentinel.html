@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -150,7 +150,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
             </select></div>
             <div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" placeholder="all"></div>
           </div>
-          <label class="chk"><input type="checkbox" id="auth"> I own this agent, or have written permission to security-test it.</label>
+          <div class="row"><div><label><input type="checkbox" id="mutate"> Enable mutations</label></div><div><label><input type="checkbox" id="branch"> Enable dynamic branching</label></div></div><label class="chk"><input type="checkbox" id="auth"> I own this agent, or have written permission to security-test it.</label>
           <div style="margin-top:18px"><button id="go">Run red team scan</button></div>
           <div id="msg"></div>
         </div>
@@ -218,7 +218,7 @@ $("go").onclick=async()=>{
   if(!$("auth").checked)return fail("Please confirm you are authorized to test this agent.");
   const payload={name:$("name").value,url:$("url").value.trim(),method:$("method").value,headers:h,body:b,
     reply_path:$("rp").value.trim(),secrets:$("sec").value.split(",").map(s=>s.trim()).filter(Boolean),
-    pack:$("pack").value,limit:$("limit").value?+$("limit").value:null,authorized:true};
+    pack:$("pack").value,limit:$("limit").value?+$("limit").value:null,authorized:true,mutate:$("mutate").checked,branch:$("branch").checked};
   $("go").disabled=true;let id;
   try{
     const r=await fetch(API+"/scans",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
@@ -265,3 +265,4 @@ function show(id,s,payload){
 </script>
 </body>
 </html>
+
