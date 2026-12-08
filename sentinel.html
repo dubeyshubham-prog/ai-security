@@ -111,7 +111,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
     <div class="nav">
       <a href="#" class="soon"><span class="ic">▧</span>Agent Analyzer<span class="tag">soon</span></a>
       <a href="#" class="soon"><span class="ic">⇄</span>Model Compare<span class="tag">soon</span></a>
-      <a href="#" class="soon"><span class="ic">▥</span>Asset Inventory<span class="tag">soon</span></a>
+      <a href="#" data-view="inventory"><span class="ic">▥</span>Asset Inventory</a>
       <a href="#" class="soon"><span class="ic">⬡</span>MCP Scanner<span class="tag">soon</span></a>
       <a href="#" class="soon"><span class="ic">◈</span>Runtime Guard<span class="tag">soon</span></a>
     </div>
@@ -173,6 +173,29 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
         <div class="sub">Every scan run in this browser session.</div>
         <div class="card" id="hist-card"><div class="empty">No scans yet — run one from Red Team Scan.</div></div>
       </div>
+
+      <div id="view-inventory" class="hide">
+        <div class="sub">Scan a project directory to discover AI assets and their relationships.</div>
+
+        <div class="card" id="inv-form">
+          <h2>Project configuration</h2>
+          <label>Project path</label>
+          <input id="inv-path" value="C:\projects\dify" placeholder="C:\projects\dify">
+          <div style="margin-top:18px"><button id="inv-scan">Scan project</button></div>
+          <div id="inv-msg"></div>
+        </div>
+
+        <div class="card hide" id="inv-run">
+          <h2>Scanning…</h2>
+          <div class="term" id="inv-term"></div>
+        </div>
+
+        <div class="card hide" id="inv-res">
+          <h2>Inventory Summary</h2>
+          <div class="stats" id="inv-stats"></div>
+          <div id="inv-graph" style="height:500px;border:1px solid var(--bd2);border-radius:8px;margin-top:16px;"></div>
+        </div>
+      </div>
     </div>
   </div>
 </div>
@@ -189,7 +212,7 @@ document.querySelectorAll(".nav a[data-view]").forEach(a=>a.onclick=e=>{
   document.querySelectorAll(".nav a").forEach(x=>x.classList.remove("active"));a.classList.add("active");
   document.querySelectorAll('[id^="view-"]').forEach(v=>v.classList.add("hide"));
   $("view-"+a.dataset.view).classList.remove("hide");
-  $("pagetitle").textContent=a.dataset.view==="history"?"Scan History":"Red Team Scan";
+  $("pagetitle").textContent=a.dataset.view==="history"?"Scan History":a.dataset.view==="inventory"?"Asset Inventory":"Red Team Scan";
   if(a.dataset.view==="history")renderHist();
 });
 
@@ -266,6 +289,103 @@ function show(id,s,payload){
   const again=document.createElement("button");again.className="ghost";again.textContent="New scan";again.style.marginTop="16px";
   again.onclick=()=>{$("res").classList.add("hide");$("form").classList.remove("hide");again.remove()};
   $("res").appendChild(again);
+}
+
+// Inventory view logic
+const API_INV="http://127.0.0.1:9000";
+let invNetwork=null;
+
+$("inv-scan").onclick=async()=>{
+  const path=$("inv-path").value.trim();
+  if(!path) return failInv("Enter a project path.");
+  $("inv-msg").textContent="";
+  $("inv-scan").disabled=true;
+  $("inv-form").classList.add("hide");
+  $("inv-run").classList.remove("hide");
+  const term=$("inv-term"); term.innerHTML="";
+  logInv(term,`Scanning: ${path}`);
+  try{
+    const r=await fetch(API_INV+"/inventory/scan",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({project_path:path})});
+    const j=await r.json();
+    if(!r.ok) throw new Error(j.detail||"Scan failed");
+    logInv(term,`Scan complete. Scan ID: ${j.scan_id}`);
+    logInv(term,`Fetching results…`);
+    const res=await fetch(API_INV+"/inventory/scan/"+j.scan_id);
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.detail||"Failed to get results");
+    logInv(term,`Results received. Assets: ${data.assets?.length||0}, Relationships: ${data.relationships?.length||0}`);
+    renderInventory(data);
+  }catch(e){
+    logInv(term,"Error: "+e.message,"bad");
+    failInv("Scan failed: "+e.message);
+  }
+};
+
+function failInv(msg){
+  $("inv-msg").textContent=msg;
+  $("inv-scan").disabled=false;
+  $("inv-run").classList.add("hide");
+  $("inv-form").classList.remove("hide");
+}
+
+function logInv(term,text,cls){
+  const d=document.createElement("div");d.className="ln"+(cls?" "+cls:"");
+  const t=new Date().toLocaleTimeString();
+  d.innerHTML=`<span class="t">[${t}]</span> ${esc(text)}`;
+  term.appendChild(d);term.scrollTop=term.scrollHeight;
+}
+
+function renderInventory(data){
+  $("inv-run").classList.add("hide");
+  $("inv-res").classList.remove("hide");
+  $("inv-scan").disabled=false;
+
+  // Summary cards
+  const types=["Model","Agent","Tool","KnowledgeBase","Prompt","API","Dataset"];
+  const counts={};
+  (data.assets||[]).forEach(a=>{counts[a.type]=(counts[a.type]||0)+1;});
+  $("inv-stats").innerHTML=types.map(t=>`<div class="stat"><b>${counts[t]||0}</b><span>${t}</span></div>`).join("");
+
+  // Graph
+  const container=$("inv-graph");
+  container.innerHTML="";
+
+  // Load vis-network if not already loaded
+  if(typeof vis==="undefined"){
+    const script=document.createElement("script");
+    script.src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js";
+    script.onload=()=>drawGraph(data,container);
+    document.head.appendChild(script);
+  }else{
+    drawGraph(data,container);
+  }
+}
+
+function drawGraph(data,container){
+  const nodes=new vis.DataSet();
+  const edges=new vis.DataSet();
+  const nodeMap={};
+
+  (data.relationships||[]).forEach(r=>{
+    if(!nodeMap[r.source]){
+      nodeMap[r.source]=true;
+      nodes.add({id:r.source,label:r.source,shape:"box",color:{background:"#97C2FC",border:"#2B7CE9"}});
+    }
+    if(!nodeMap[r.target]){
+      nodeMap[r.target]=true;
+      nodes.add({id:r.target,label:r.target,shape:"box",color:{background:"#FB7E81",border:"#FA0A10"}});
+    }
+    edges.add({from:r.source,to:r.target,label:r.relationship_type,arrows:"to",color:{color:"#848484"}});
+  });
+
+  const network=new vis.Network(container,{nodes,edges},{
+    layout:{hierarchical:{enabled:true,direction:"UD",sortMethod:"directed"}},
+    physics:{enabled:false},
+    interaction:{hover:true},
+    nodes:{font:{size:12,face:"var(--mono)"},margin:10},
+    edges:{font:{size:10,face:"var(--mono)"},smooth:{type:"cubicBezier",forceDirection:"vertical",roundness:0.4}}
+  });
+  invNetwork=network;
 }
 </script>
 </body>
