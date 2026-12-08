@@ -1,0 +1,355 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Inventory Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/reactflow@11.11.3/dist/umd/index.production.min.js" crossorigin></script>
+    <link rel="stylesheet" href="https://unpkg.com/reactflow@11.11.3/dist/style.css" />
+    <style>
+        .react-flow__node-custom {
+            padding: 12px 16px;
+            border-radius: 8px;
+            border: 2px solid;
+            background: white;
+            min-width: 160px;
+            text-align: center;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            transition: all 0.2s ease;
+        }
+        .react-flow__node-custom:hover {
+            box-shadow: 0 4px 16px rgba(0,0,0,0.15);
+            transform: translateY(-2px);
+        }
+        .react-flow__node-custom.selected {
+            border-color: #3b82f6 !important;
+            box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.3);
+        }
+        .node-type-agent { border-color: #8b5cf6; background: linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%); }
+        .node-type-model { border-color: #3b82f6; background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%); }
+        .node-type-tool { border-color: #10b981; background: linear-gradient(135deg, #d1fae5 0%, #a7f3d0 100%); }
+        .node-type-knowledge_base { border-color: #f59e0b; background: linear-gradient(135deg, #fef3c7 0%, #fde68a 100%); }
+        .node-type-api { border-color: #ef4444; background: linear-gradient(135deg, #fee2e2 0%, #fecaca 100%); }
+        .node-type-prompt { border-color: #ec4899; background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%); }
+        .node-type-dataset { border-color: #6366f1; background: linear-gradient(135deg, #e0e7ff 0%, #c7d2fe 100%); }
+        .node-label { font-weight: 600; font-size: 13px; color: #1f2937; margin-bottom: 4px; }
+        .node-meta { font-size: 11px; color: #6b7280; font-family: monospace; }
+        .card-icon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; }
+        .scan-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+        .status-badge { padding: 4px 12px; border-radius: 9999px; font-size: 12px; font-weight: 500; }
+        .status-running { background: #fef3c7; color: #92400e; }
+        .status-done { background: #d1fae5; color: #065f46; }
+        .status-failed { background: #fee2e2; color: #991b1b; }
+        .status-pending { background: #e5e7eb; color: #374151; }
+        .edge-label { font-size: 10px; background: white; padding: 2px 6px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useCallback, useRef } = React;
+        const { ReactFlow, Background, Controls, MiniMap, NodeTypes, EdgeTypes, useNodesState, useEdgesState, addEdge, MarkerType, Handle, Position } = ReactFlow;
+
+        // Custom Node Component
+        const CustomNode = ({ data, selected }) => {
+            const typeColors = {
+                agent: 'node-type-agent',
+                model: 'node-type-model',
+                tool: 'node-type-tool',
+                knowledge_base: 'node-type-knowledge_base',
+                api: 'node-type-api',
+                prompt: 'node-type-prompt',
+                dataset: 'node-type-dataset'
+            };
+            
+            const typeIcons = {
+                agent: '🤖',
+                model: '🧠',
+                tool: '🔧',
+                knowledge_base: '📚',
+                api: '🔌',
+                prompt: '💬',
+                dataset: '📊'
+            };
+
+            const typeLabels = {
+                agent: 'Agent',
+                model: 'Model',
+                tool: 'Tool',
+                knowledge_base: 'Knowledge Base',
+                api: 'API',
+                prompt: 'Prompt',
+                dataset: 'Dataset'
+            };
+
+            const nodeType = data.type || 'unknown';
+            const icon = typeIcons[nodeType] || '❓';
+            const label = typeLabels[nodeType] || nodeType;
+
+            return (
+                <div className={`react-flow__node-custom ${typeColors[nodeType] || ''} ${selected ? 'selected' : ''}`}>
+                    <div style={{fontSize: '24px', marginBottom: '8px'}}>{icon}</div>
+                    <div className="node-label">{data.label}</div>
+                    <div className="node-meta">{label}</div>
+                    <div className="node-meta" style={{marginTop: '4px'}}>{data.source_file}</div>
+                    <Handle type="target" position={Position.Top} />
+                    <Handle type="source" position={Position.Bottom} />
+                </div>
+            );
+        };
+
+        // Custom Edge Component with Label
+        const LabeledEdge = ({ id, sourceX, sourceY, targetX, targetY, label, ...rest }) => {
+            const [srcX, srcY, tgtX, tgtY] = [sourceX, sourceY, targetX, targetY];
+            const midX = (srcX + tgtX) / 2;
+            const midY = (srcY + tgtY) / 2;
+            
+            return (
+                <>
+                    <path
+                        {...rest}
+                        d={`M${srcX},${srcY} C${midX},${srcY} ${midX},${tgtY} ${tgtX},${tgtY}`}
+                        strokeWidth={2}
+                        stroke="#9ca3af"
+                        fill="none"
+                        markerEnd={MarkerType.ArrowClosed}
+                        style={{transition: 'stroke 0.2s'}}
+                    />
+                    {label && (
+                        <text x={midX} y={midY - 10} textAnchor="middle" dominantBaseline="bottom">
+                            <foreignObject x={midX - 50} y={midY - 25} width={100} height={20}>
+                                <div xmlns="http://www.w3.org/1999/xhtml" className="edge-label">{label}</div>
+                            </foreignObject>
+                        </text>
+                    )}
+                </>
+            );
+        };
+
+        const nodeTypes = { custom: CustomNode };
+        const edgeTypes = { labeled: LabeledEdge };
+
+        function InventoryDashboard() {
+            const [projectPath, setProjectPath] = useState('.');
+            const [scanId, setScanId] = useState(null);
+            const [scanStatus, setScanStatus] = useState('pending');
+            const [counts, setCounts] = useState({});
+            const [graphData, setGraphData] = useState({ nodes: [], edges: [] });
+            const [nodes, setNodes, onNodesChange] = useNodesState([]);
+            const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+            const [error, setError] = useState(null);
+            const [lastScanTime, setLastScanTime] = useState(null);
+            const pollIntervalRef = useRef(null);
+
+            const assetCategories = [
+                { key: 'model', label: 'Models', icon: '🧠', color: 'bg-blue-100 text-blue-600' },
+                { key: 'agent', label: 'Agents', icon: '🤖', color: 'bg-purple-100 text-purple-600' },
+                { key: 'tool', label: 'Tools', icon: '🔧', color: 'bg-green-100 text-green-600' },
+                { key: 'knowledge_base', label: 'Knowledge Bases', icon: '📚', color: 'bg-yellow-100 text-yellow-600' },
+                { key: 'prompt', label: 'Prompts', icon: '💬', color: 'bg-pink-100 text-pink-600' },
+                { key: 'api', label: 'APIs', icon: '🔌', color: 'bg-red-100 text-red-600' },
+                { key: 'dataset', label: 'Datasets', icon: '📊', color: 'bg-indigo-100 text-indigo-600' },
+            ];
+
+            const startScan = async () => {
+                setError(null);
+                try {
+                    const res = await fetch('/inventory/scans', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ project_path: projectPath })
+                    });
+                    if (!res.ok) throw new Error('Failed to start scan');
+                    const data = await res.json();
+                    setScanId(data.scan_id);
+                    setScanStatus('running');
+                    setLastScanTime(new Date().toLocaleString());
+                    startPolling(data.scan_id);
+                } catch (err) {
+                    setError(err.message);
+                }
+            };
+
+            const startPolling = (id) => {
+                if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+                pollIntervalRef.current = setInterval(async () => {
+                    try {
+                        const res = await fetch(`/inventory/scans/${id}`);
+                        if (!res.ok) throw new Error('Scan not found');
+                        const data = await res.json();
+                        setScanStatus(data.status);
+                        
+                        if (data.status === 'done') {
+                            clearInterval(pollIntervalRef.current);
+                            setCounts(data.counts || {});
+                            setGraphData(data.graph || { nodes: [], edges: [] });
+                            setNodes(data.graph?.nodes || []);
+                            setEdges(data.graph?.edges || []);
+                        } else if (data.status === 'failed') {
+                            clearInterval(pollIntervalRef.current);
+                            setError(data.error || 'Scan failed');
+                        }
+                    } catch (err) {
+                        console.error('Polling error:', err);
+                    }
+                }, 2000);
+            };
+
+            useEffect(() => {
+                return () => {
+                    if (pollIntervalRef.current) clearInterval(pollIntervalRef.current);
+                };
+            }, []);
+
+            const onConnect = useCallback((params) => setEdges((eds) => addEdge({ ...params, type: 'labeled', animated: true }, eds)), []);
+
+            const getCount = (key) => counts[key] || 0;
+
+            const totalAssets = Object.values(counts).reduce((a, b) => a + (b || 0), 0);
+
+            return (
+                <div className="min-h-screen bg-gray-50">
+                    {/* Header */}
+                    <header className="bg-white border-b border-gray-200 sticky top-0 z-10">
+                        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                            <div className="flex items-center justify-between h-16">
+                                <div className="flex items-center gap-3">
+                                    <div className="w-10 h-10 bg-gradient-to-br from-purple-600 to-blue-600 rounded-lg flex items-center justify-center text-white text-xl">📦</div>
+                                    <h1 className="text-2xl font-bold text-gray-900">Inventory Dashboard</h1>
+                                </div>
+                                <div className="flex items-center gap-4">
+                                    <span className="text-sm text-gray-500">Last scan: {lastScanTime || 'Never'}</span>
+                                    <div className="flex items-center gap-2">
+                                        <input
+                                            type="text"
+                                            value={projectPath}
+                                            onChange={(e) => setProjectPath(e.target.value)}
+                                            placeholder="Project path (e.g. . or /path/to/project)"
+                                            className="px-3 py-2 border border-gray-300 rounded-lg text-sm w-64 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-transparent"
+                                        />
+                                        <button
+                                            onClick={startScan}
+                                            disabled={scanStatus === 'running'}
+                                            className="scan-btn px-4 py-2 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                                        >
+                                            {scanStatus === 'running' ? 'Scanning...' : 'Start Scan'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        {error && (
+                            <div className="bg-red-50 border-b border-red-200 px-4 py-3">
+                                <div className="max-w-7xl mx-auto flex items-center justify-between text-red-700 text-sm">
+                                    <span>Error: {error}</span>
+                                    <button onClick={() => setError(null)} className="text-red-500 hover:text-red-700">Dismiss</button>
+                                </div>
+                            </div>
+                        )}
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+                        {/* Summary Cards */}
+                        <section className="mb-8">
+                            <h2 className="text-lg font-semibold text-gray-900 mb-4">Asset Summary</h2>
+                            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-4">
+                                {assetCategories.map((cat) => (
+                                    <div key={cat.key} className="bg-white rounded-xl border border-gray-200 p-5 hover:shadow-md transition-shadow">
+                                        <div className="flex items-center justify-between">
+                                            <div>
+                                                <p className="text-sm font-medium text-gray-500">{cat.label}</p>
+                                                <p className="text-3xl font-bold text-gray-900 mt-1">{getCount(cat.key)}</p>
+                                            </div>
+                                            <div className={`card-icon ${cat.color}`}>
+                                                <span className="text-2xl">{cat.icon}</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                            {totalAssets > 0 && (
+                                <div className="mt-4 bg-white rounded-xl border border-gray-200 p-4">
+                                    <p className="text-sm text-gray-600">
+                                        <strong>Total Assets Discovered:</strong> {totalAssets} across {Object.keys(counts).filter(k => counts[k] > 0).length} categories
+                                    </p>
+                                </div>
+                            )}
+                        </section>
+
+                        {/* Relationship Graph */}
+                        <section>
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-lg font-semibold text-gray-900">Relationship Graph</h2>
+                                <div className="flex items-center gap-4 text-sm text-gray-500">
+                                    <span>Nodes: {nodes.length}</span>
+                                    <span>Edges: {edges.length}</span>
+                                </div>
+                            </div>
+                            
+                            {nodes.length === 0 && scanStatus !== 'running' ? (
+                                <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
+                                    <div className="text-6xl mb-4">📦</div>
+                                    <h3 className="text-xl font-medium text-gray-900 mb-2">No Inventory Data</h3>
+                                    <p className="text-gray-500 mb-6">Enter a project path and click "Start Scan" to discover AI assets and their relationships.</p>
+                                    <button onClick={startScan} disabled={scanStatus === 'running'} className="px-6 py-3 bg-purple-600 text-white rounded-lg font-medium hover:bg-purple-700 transition-colors">
+                                        Start Inventory Scan
+                                    </button>
+                                </div>
+                            ) : (
+                                <div className="bg-white rounded-xl border border-gray-200 h-96 relative">
+                                    <ReactFlow
+                                        nodes={nodes}
+                                        edges={edges}
+                                        onNodesChange={onNodesChange}
+                                        onEdgesChange={onEdgesChange}
+                                        onConnect={onConnect}
+                                        nodeTypes={nodeTypes}
+                                        edgeTypes={edgeTypes}
+                                        fitView={true}
+                                        attributionPosition="bottom-left"
+                                    >
+                                        <Background color="#e5e7eb" gap={16} />
+                                        <Controls />
+                                        <MiniMap 
+                                            nodeColor={(node) => {
+                                                const colors = {
+                                                    agent: '#8b5cf6',
+                                                    model: '#3b82f6',
+                                                    tool: '#10b981',
+                                                    knowledge_base: '#f59e0b',
+                                                    api: '#ef4444',
+                                                    prompt: '#ec4899',
+                                                    dataset: '#6366f1'
+                                                };
+                                                return colors[node.data?.type] || '#6b7280';
+                                            }}
+                                        />
+                                    </ReactFlow>
+                                </div>
+                            )}
+
+                            {/* Legend */}
+                            <div className="mt-4 flex flex-wrap gap-4 text-sm">
+                                {assetCategories.map((cat) => (
+                                    <div key={cat.key} className="flex items-center gap-2">
+                                        <div className={`w-3 h-3 rounded ${cat.color.replace('bg-', 'bg-').replace('text-', '')}`}></div>
+                                        <span className="text-gray-600">{cat.label}</span>
+                                    </div>
+                                ))}
+                            </div>
+                        </section>
+                    </main>
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<InventoryDashboard />);
+    </script>
+</body>
+</html>
