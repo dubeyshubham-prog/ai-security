@@ -23,6 +23,10 @@ class Asset:
     line_number: int = 0
     context: str = ""
     metadata: Dict[str, Any] = field(default_factory=dict)
+    # Data lineage fields (new)
+    dependencies: List[str] = field(default_factory=list)  # For agents: list of asset IDs this agent depends on
+    data_sources: List[str] = field(default_factory=list)  # For agents: list of KB/Dataset asset IDs this agent reads from
+    consumed_by: List[str] = field(default_factory=list)   # For KBs/Datasets: list of asset IDs that consume this
 
     def __hash__(self):
         return hash((self.name, self.asset_type, self.source_file))
@@ -33,6 +37,11 @@ class Asset:
         return (self.name == other.name and 
                 self.asset_type == other.asset_type and 
                 self.source_file == other.source_file)
+
+    @property
+    def asset_id(self) -> str:
+        """Generate a unique asset ID for referencing."""
+        return f"{self.asset_type.value}:{self.name}:{self.source_file}"
 
 
 @dataclass

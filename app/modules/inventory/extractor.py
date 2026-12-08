@@ -162,6 +162,10 @@ class InventoryExtractor:
 
         # After all assets are extracted, detect relationships
         self._detect_relationships(report)
+        
+        # Compute data lineage fields
+        self._compute_data_lineage(report)
+        
         return report
 
     def _detect_dify_assets(self, report: InventoryReport, content: str, source_file: str) -> None:
@@ -325,3 +329,52 @@ class InventoryExtractor:
             if asset.name.lower() == name_lower or name_lower in asset.name.lower():
                 return asset
         return None
+
+    def _compute_data_lineage(self, report: InventoryReport) -> None:
+        """Compute data lineage fields: dependencies, data_sources, consumed_by."""
+        # Build asset ID lookup for quick reference
+        asset_by_id = {asset.asset_id: asset for asset in report.all_assets()}
+        
+        # First pass: collect agent dependencies from relationships
+        agent_dependencies: Dict[str, List[str]] = {}  # agent_id -> list of dependency asset_ids
+        kb_dataset_consumers: Dict[str, List[str]] = {}  # kb/dataset_id -> list of consumer asset_ids
+        
+        for rel in report.relationships:
+            source_id = rel.source_asset.asset_id
+            target_id = rel.target_asset.asset_id
+            rel_type = rel.relationship_type
+            
+            # Track agent dependencies (all relationship types from agent)
+            if rel.source_asset.asset_type == AssetType.AGENT:
+                if source_id not in agent_dependencies:
+                    agent_dependencies[source_id] = []
+                if target_id not in agent_dependencies[source_id]:
+                    agent_dependencies[source_id].append(target_id)
+            
+            # Track consumers of KBs and Datasets
+            if rel.target_asset.asset_type in (AssetType.KNOWLEDGE_BASE, AssetType.DATASET):
+                if target_id not in kb_dataset_consumers:
+                    kb_dataset_consumers[target_id] = []
+                if source_id not in kb_dataset_consumers[target_id]:
+                    kb_dataset_consumers[target_id].append(source_id)
+        
+        # Second pass: populate the new fields on assets
+        for asset in report.all_assets():
+            asset_id = asset.asset_id
+            
+            # For agents: populate dependencies and data_sources
+            if asset.asset_type == AssetType.AGENT:
+                deps = agent_dependencies.get(asset_id, [])
+                asset.dependencies = deps
+                
+                # data_sources: filter dependencies to only KBs and Datasets
+                data_source_ids = []
+                for dep_id in deps:
+                    dep_asset = asset_by_id.get(dep_id)
+                    if dep_asset and dep_asset.asset_type in (AssetType.KNOWLEDGE_BASE, AssetType.DATASET):
+                        data_source_ids.append(dep_id)
+                asset.data_sources = data_source_ids
+            
+            # For KBs and Datasets: populate consumed_by
+            elif asset.asset_type in (AssetType.KNOWLEDGE_BASE, AssetType.DATASET):
+                asset.consumed_by = kb_dataset_consumers.get(asset_id, [])
