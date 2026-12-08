@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import List, Dict, Set, Optional
 
 from app.modules.inventory.models import Asset, AssetType, InventoryReport
-from app.modules.inventory.scanner import InventoryScanner
 
 
 class InventoryExtractor:
@@ -36,13 +35,9 @@ class InventoryExtractor:
 
     def __init__(self, project_path: str):
         self.project_path = Path(project_path).resolve()
-        self.scanner = InventoryScanner(project_path)
 
-    def extract(self, report: Optional[InventoryReport] = None) -> InventoryReport:
+    def extract(self, report: InventoryReport) -> InventoryReport:
         """Extract AI assets from project files and enhance the report."""
-        if report is None:
-            report = self.scanner.scan()
-
         # Get all file assets from the report (these represent discovered files)
         file_assets = [asset for asset in report.all_assets() if asset.type == AssetType.TOOL]
 
@@ -117,9 +112,3 @@ class InventoryExtractor:
             metadata={"detection_method": "pattern_match", "category": "framework"}
         )
         report.add_asset(asset)
-
-
-def extract_inventory(project_path: str) -> InventoryReport:
-    """Convenience function to scan and extract in one call."""
-    extractor = InventoryExtractor(project_path)
-    return extractor.extract()
