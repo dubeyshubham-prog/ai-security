@@ -20,7 +20,7 @@ class InventoryExtractor:
 
     # Patterns for framework detection
     FRAMEWORK_PATTERNS: Dict[AssetType, List[str]] = {
-        AssetType.TOOL: [
+        AssetType.FRAMEWORK: [
             r"\blangchain\b",
             r"\blanggraph\b",
             r"\bcrewai\b",
@@ -30,8 +30,59 @@ class InventoryExtractor:
         ]
     }
 
+    # Dify-specific patterns
+    AGENT_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.AGENT: [
+            r"app\.yaml",
+            r"workflow\s*[:=]",
+            r"agent\s*[:=]",
+            r"agent_config",
+            r"agent_definition",
+        ]
+    }
+
+    KNOWLEDGE_BASE_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.KNOWLEDGE_BASE: [
+            r"vector_store",
+            r"retrieval_config",
+            r"knowledge_setting",
+            r"embedding_model",
+            r"vector_db",
+        ]
+    }
+
+    PROMPT_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.PROMPT: [
+            r"system_prompt",
+            r"prompt_template",
+            r"template_string",
+            r"role_prompt",
+            r"prompt\s*[:=]",
+        ]
+    }
+
+    API_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.API: [
+            r"http[s]?://[^\s\"']+",
+            r"rest_integration",
+            r"webhook",
+            r"api_endpoint",
+            r"external_api",
+        ]
+    }
+
+    DATASET_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.DATASET: [
+            r"\.csv\b",
+            r"\.json\b",
+            r"\.parquet\b",
+            r"document_repository",
+            r"dataset\s*[:=]",
+        ]
+    }
+
     # File extensions to analyze for content
-    ANALYZABLE_EXTENSIONS: Set[str] = {".py", ".js", ".ts", ".yaml", ".yml", ".json"}
+    ANALYZABLE_EXTENSIONS: Set[str] = {".py", ".js", ".ts", ".yaml", ".yml", ".json", ".txt", ".md"}
 
     def __init__(self, project_path: str):
         self.project_path = Path(project_path).resolve()
@@ -39,7 +90,7 @@ class InventoryExtractor:
     def extract(self, report: InventoryReport) -> InventoryReport:
         """Extract AI assets from project files and enhance the report."""
         # Get all file assets from the report (these represent discovered files)
-        file_assets = [asset for asset in report.all_assets() if asset.type == AssetType.TOOL]
+        file_assets = [asset for asset in report.all_assets() if asset.asset_type == AssetType.FRAMEWORK]
 
         for file_asset in file_assets:
             file_path = self.project_path / file_asset.source_file
@@ -57,14 +108,44 @@ class InventoryExtractor:
             # Detect models
             detected_models = self._detect_patterns(content, self.MODEL_PATTERNS)
             for model_name in detected_models:
-                self._add_model_asset(report, model_name, file_asset.source_file)
+                self._add_asset(report, model_name, file_asset.source_file, AssetType.MODEL, content)
 
             # Detect frameworks
             detected_frameworks = self._detect_patterns(content, self.FRAMEWORK_PATTERNS)
             for framework_name in detected_frameworks:
-                self._add_framework_asset(report, framework_name, file_asset.source_file)
+                self._add_asset(report, framework_name, file_asset.source_file, AssetType.FRAMEWORK, content)
+
+            # Detect Dify-specific assets
+            self._detect_dify_assets(report, content, file_asset.source_file)
 
         return report
+
+    def _detect_dify_assets(self, report: InventoryReport, content: str, source_file: str) -> None:
+        """Detect Dify-specific assets in the content."""
+        # Agents
+        detected_agents = self._detect_patterns(content, self.AGENT_PATTERNS)
+        for agent_name in detected_agents:
+            self._add_asset(report, agent_name, source_file, AssetType.AGENT, content)
+
+        # Knowledge Bases
+        detected_kbs = self._detect_patterns(content, self.KNOWLEDGE_BASE_PATTERNS)
+        for kb_name in detected_kbs:
+            self._add_asset(report, kb_name, source_file, AssetType.KNOWLEDGE_BASE, content)
+
+        # Prompts
+        detected_prompts = self._detect_patterns(content, self.PROMPT_PATTERNS)
+        for prompt_name in detected_prompts:
+            self._add_asset(report, prompt_name, source_file, AssetType.PROMPT, content)
+
+        # APIs
+        detected_apis = self._detect_patterns(content, self.API_PATTERNS)
+        for api_name in detected_apis:
+            self._add_asset(report, api_name, source_file, AssetType.API, content)
+
+        # Datasets
+        detected_datasets = self._detect_patterns(content, self.DATASET_PATTERNS)
+        for dataset_name in detected_datasets:
+            self._add_asset(report, dataset_name, source_file, AssetType.DATASET, content)
 
     def _detect_patterns(self, content: str, patterns: Dict[AssetType, List[str]]) -> Set[str]:
         """Detect patterns in content and return matched names."""
@@ -77,38 +158,30 @@ class InventoryExtractor:
                     detected.add(match.lower())
         return detected
 
-    def _add_model_asset(self, report: InventoryReport, model_name: str, source_file: str) -> None:
-        """Add a model asset to the report if not already present."""
-        asset_id = f"model:{model_name}:{source_file}"
-        # Check if already exists
-        existing = [a for a in report.models if a.id == asset_id]
-        if existing:
+    def _add_asset(self, report: InventoryReport, name: str, source_file: str, asset_type: AssetType, content: str) -> None:
+        """Add an asset to the report if not already present."""
+        # Find line number and context for the first occurrence
+        line_number = 0
+        context = ""
+        lines = content.splitlines()
+        for i, line in enumerate(lines):
+            if name.lower() in line.lower():
+                line_number = i + 1
+                context = line.strip()[:200]  # Limit context length
+                break
+
+        asset_id = f"{asset_type.value}:{name}:{source_file}"
+        # Check if already exists (by id)
+        existing_assets = report.get_assets_by_type(asset_type)
+        if any(a.name == name and a.source_file == source_file for a in existing_assets):
             return
 
         asset = Asset(
-            id=asset_id,
-            name=model_name,
-            type=AssetType.MODEL,
+            name=name,
+            asset_type=asset_type,
             source_file=source_file,
+            line_number=line_number,
+            context=context,
             metadata={"detection_method": "pattern_match"}
-        )
-        report.add_asset(asset)
-
-    def _add_framework_asset(self, report: InventoryReport, framework_name: str, source_file: str) -> None:
-        """Add a framework asset to the report if not already present."""
-        # Normalize framework name
-        normalized = framework_name.replace("-", "_")
-        asset_id = f"framework:{normalized}:{source_file}"
-        # Check if already exists
-        existing = [a for a in report.tools if a.id == asset_id]
-        if existing:
-            return
-
-        asset = Asset(
-            id=asset_id,
-            name=normalized,
-            type=AssetType.TOOL,
-            source_file=source_file,
-            metadata={"detection_method": "pattern_match", "category": "framework"}
         )
         report.add_asset(asset)

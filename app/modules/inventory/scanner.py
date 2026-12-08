@@ -12,7 +12,7 @@ class InventoryScanner:
 
     # File extensions to detect
     SUPPORTED_EXTENSIONS: Set[str] = {
-        ".py", ".js", ".ts", ".yaml", ".yml", ".json"
+        ".py", ".js", ".ts", ".yaml", ".yml", ".json", ".txt", ".md"
     }
 
     # Directories to skip during scanning
@@ -64,7 +64,7 @@ class InventoryScanner:
         asset_id = str(relative_path).replace(os.sep, "/")
         name = file_path.name
         # Default type for now; will be refined by extractor later
-        asset_type = AssetType.TOOL
+        asset_type = AssetType.FRAMEWORK
         source_file = str(relative_path)
         metadata = {
             "file_type": file_path.suffix.lower(),
@@ -73,9 +73,8 @@ class InventoryScanner:
             "category": "file"
         }
         return Asset(
-            id=asset_id,
             name=name,
-            type=asset_type,
+            asset_type=asset_type,
             source_file=source_file,
             metadata=metadata
         )
@@ -105,24 +104,15 @@ if __name__ == "__main__":
     try:
         report = scan_project(project_path)
 
-        # Count assets by type
-        total_files = len([a for a in report.tools if a.metadata.get("category") == "file"])
-        models = len(report.models)
-        agents = len(report.agents)
-        tools = len([a for a in report.tools if a.metadata.get("category") == "framework"])
-        knowledge_bases = len(report.knowledge_bases)
-        prompts = len(report.prompts)
-        apis = len(report.apis)
-        datasets = len(report.datasets)
-
-        print(f"Total Files: {total_files}")
-        print(f"Models: {models}")
-        print(f"Agents: {agents}")
-        print(f"Tools: {tools}")
-        print(f"Knowledge Bases: {knowledge_bases}")
-        print(f"Prompts: {prompts}")
-        print(f"APIs: {apis}")
-        print(f"Datasets: {datasets}")
+        # Print top 10 discovered assets per category
+        top_assets = report.get_top_assets_per_category(10)
+        for asset_type, assets in top_assets.items():
+            if assets:
+                print(f"\n=== {asset_type.value.upper()} (Top {len(assets)}) ===")
+                for i, asset in enumerate(assets, 1):
+                    print(f"  {i}. {asset.name} (in {asset.source_file}:{asset.line_number})")
+                    if asset.context:
+                        print(f"     Context: {asset.context}")
 
     except Exception as e:
         print(f"Error: {e}")
