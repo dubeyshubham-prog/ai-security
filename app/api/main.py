@@ -12,12 +12,15 @@ from app.connectors.rest import RestConnector
 from app.modules.redteam.attacks.loader import load_pack
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
+from app.modules.inventory.scanner import scan_project
+from app.modules.inventory.models import AssetType
 from app.reports.html_report import write_report
 
 app = FastAPI(title="Red Team Platform")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 SCANS = {}
+INVENTORY_SCANS = {}
 OUT = Path("reports_out")
 
 
@@ -32,6 +35,10 @@ class ScanRequest(BaseModel):
     pack: str = "attacks/packs/basic.yaml"
     limit: int | None = None
     authorized: bool = False
+
+
+class InventoryScanRequest(BaseModel):
+    project_path: str
 
 
 def _run(scan_id, req):
@@ -103,4 +110,56 @@ def get_report(scan_id: str):
     if not p.exists():
         raise HTTPException(404, "Report not ready")
     return FileResponse(p, media_type="text/html")
+
+
+@app.post("/inventory/scan")
+def create_inventory_scan(req: InventoryScanRequest):
+    scan_id = uuid.uuid4().hex[:10]
+    try:
+        report = scan_project(req.project_path)
+        
+        # Convert report to JSON-serializable dict
+        assets_list = []
+        for asset in report.all_assets():
+            assets_list.append({
+                "name": asset.name,
+                "type": asset.asset_type.value,
+                "source_file": asset.source_file,
+                "metadata": asset.metadata,
+                "asset_id": asset.asset_id,
+            })
+        
+        relationships_list = []
+        for rel in report.relationships:
+            relationships_list.append({
+                "source": rel.source,
+                "target": rel.target,
+                "relationship_type": rel.relationship_type,
+                "metadata": rel.metadata,
+            })
+        
+        # Count per asset type
+        counts = {at.value: 0 for at in AssetType}
+        for asset in report.all_assets():
+            counts[asset.asset_type.value] += 1
+        
+        result = {
+            "scan_id": scan_id,
+            "project_path": req.project_path,
+            "counts": counts,
+            "assets": assets_list,
+            "relationships": relationships_list,
+        }
+        
+        INVENTORY_SCANS[scan_id] = result
+        return {"scan_id": scan_id}
+    except Exception as e:
+        raise HTTPException(500, f"Scan failed: {str(e)}")
+
+
+@app.get("/inventory/scan/{scan_id}")
+def get_inventory_scan(scan_id: str):
+    if scan_id not in INVENTORY_SCANS:
+        raise HTTPException(404, "Unknown inventory scan")
+    return INVENTORY_SCANS[scan_id]
 
