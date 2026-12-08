@@ -2,7 +2,7 @@ import re
 from pathlib import Path
 from typing import List, Dict, Set, Optional
 
-from app.modules.inventory.models import Asset, AssetType, InventoryReport
+from app.modules.inventory.models import Asset, AssetType, InventoryReport, AssetRelationship
 
 
 class InventoryExtractor:
@@ -81,8 +81,45 @@ class InventoryExtractor:
         ]
     }
 
+    # Tool patterns
+    TOOL_PATTERNS: Dict[AssetType, List[str]] = {
+        AssetType.TOOL: [
+            r"@tool\b",
+            r"@function_tool\b",
+            r"Tool\s*\(",
+            r"def\s+\w+_tool\s*\(",
+            r"tools\s*=\s*\[",
+        ]
+    }
+
     # File extensions to analyze for content
     ANALYZABLE_EXTENSIONS: Set[str] = {".py", ".js", ".ts", ".yaml", ".yml", ".json", ".txt", ".md"}
+
+    # Relationship patterns: source_asset_type -> list of (pattern, target_asset_type, relationship_type)
+    RELATIONSHIP_PATTERNS = {
+        AssetType.AGENT: [
+            (r"model[_\s-]?name\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.MODEL, "uses"),
+            (r"llm\s*[:=]\s*(\w+)", AssetType.MODEL, "uses"),
+            (r"prompt\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.PROMPT, "uses"),
+            (r"knowledge_base\s*[:=]\s*(\w+)", AssetType.KNOWLEDGE_BASE, "uses"),
+            (r"tools\s*=\s*\[([^\]]+)\]", AssetType.TOOL, "uses"),
+            (r"api[_\s-]?client\s*[:=]\s*(\w+)", AssetType.API, "calls"),
+            (r"vector_store\s*[:=]\s*(\w+)", AssetType.KNOWLEDGE_BASE, "uses"),
+            (r"embedding_model\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.MODEL, "uses"),
+        ],
+        AssetType.MODEL: [
+            (r"api[_\s-]?key\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.API, "authenticates_with"),
+            (r"base_url\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.API, "connects_to"),
+        ],
+        AssetType.TOOL: [
+            (r"requests\.(get|post|put|delete)", AssetType.API, "calls"),
+            (r"api[_\s-]?endpoint\s*[:=]\s*[\"']([^\"']+)[\"']", AssetType.API, "calls"),
+            (r"http[s]?://[^\s\"']+", AssetType.API, "calls"),
+        ],
+        AssetType.PROMPT: [
+            (r"\{\{(\w+)\}\}", AssetType.DATASET, "references"),
+        ],
+    }
 
     def __init__(self, project_path: str):
         self.project_path = Path(project_path).resolve()
@@ -115,9 +152,16 @@ class InventoryExtractor:
             for framework_name in detected_frameworks:
                 self._add_asset(report, framework_name, file_asset.source_file, AssetType.FRAMEWORK, content)
 
+            # Detect tools
+            detected_tools = self._detect_patterns(content, self.TOOL_PATTERNS)
+            for tool_name in detected_tools:
+                self._add_asset(report, tool_name, file_asset.source_file, AssetType.TOOL, content)
+
             # Detect Dify-specific assets
             self._detect_dify_assets(report, content, file_asset.source_file)
 
+        # After all assets are extracted, detect relationships
+        self._detect_relationships(report)
         return report
 
     def _detect_dify_assets(self, report: InventoryReport, content: str, source_file: str) -> None:
@@ -185,3 +229,99 @@ class InventoryExtractor:
             metadata={"detection_method": "pattern_match"}
         )
         report.add_asset(asset)
+
+    def _detect_relationships(self, report: InventoryReport) -> None:
+        """Detect relationships between assets based on source code patterns."""
+        # Group assets by source file for file-level relationship detection
+        files_assets: Dict[str, List[Asset]] = {}
+        for asset in report.all_assets():
+            files_assets.setdefault(asset.source_file, []).append(asset)
+        
+        # For each file, detect relationships based on patterns
+        for source_file, assets in files_assets.items():
+            file_path = self.project_path / source_file
+            if not file_path.exists():
+                continue
+            try:
+                content = file_path.read_text(encoding="utf-8", errors="ignore")
+                self._detect_file_relationships(report, content, assets)
+            except Exception:
+                pass
+        
+        # Cross-file relationships based on naming conventions
+        self._detect_cross_file_relationships(report)
+
+    def _detect_file_relationships(self, report: InventoryReport, content: str, assets: List[Asset]) -> None:
+        """Detect relationships between assets within the same file."""
+        for source_asset in assets:
+            patterns = self.RELATIONSHIP_PATTERNS.get(source_asset.asset_type, [])
+            for pattern, target_type, rel_type in patterns:
+                matches = re.findall(pattern, content, re.IGNORECASE)
+                for match in matches:
+                    target_name = match if isinstance(match, str) else (match[0] if match else "")
+                    target_name = target_name.strip()
+                    if not target_name:
+                        continue
+                    
+                    # Find target asset in report
+                    target_asset = self._find_asset_by_name(report, target_name, target_type)
+                    if target_asset and target_asset != source_asset:
+                        relationship = AssetRelationship(
+                            source_asset=source_asset,
+                            target_asset=target_asset,
+                            relationship_type=rel_type
+                        )
+                        report.add_relationship(relationship)
+
+    def _detect_cross_file_relationships(self, report: InventoryReport) -> None:
+        """Detect relationships across files based on naming conventions."""
+        # Build lookup maps
+        agents = report.get_assets_by_type(AssetType.AGENT)
+        models = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.MODEL)}
+        prompts = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.PROMPT)}
+        kbs = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.KNOWLEDGE_BASE)}
+        apis = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.API)}
+        tools = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.TOOL)}
+        datasets = {a.name.lower(): a for a in report.get_assets_by_type(AssetType.DATASET)}
+        
+        for agent in agents:
+            agent_name_lower = agent.name.lower()
+            
+            # Heuristic: agent name contains model name
+            for model_name, model_asset in models.items():
+                if model_name in agent_name_lower or agent_name_lower in model_name:
+                    report.add_relationship(AssetRelationship(agent, model_asset, "uses"))
+            
+            # Heuristic: agent name suggests prompt usage
+            for prompt_name, prompt_asset in prompts.items():
+                if prompt_name in agent_name_lower or "prompt" in agent_name_lower:
+                    report.add_relationship(AssetRelationship(agent, prompt_asset, "uses"))
+            
+            # Heuristic: agent name suggests knowledge base
+            for kb_name, kb_asset in kbs.items():
+                if kb_name in agent_name_lower or "knowledge" in agent_name_lower or "kb" in agent_name_lower:
+                    report.add_relationship(AssetRelationship(agent, kb_asset, "uses"))
+            
+            # Heuristic: agent name suggests API usage
+            for api_name, api_asset in apis.items():
+                if api_name in agent_name_lower or "api" in agent_name_lower or "client" in agent_name_lower:
+                    report.add_relationship(AssetRelationship(agent, api_asset, "calls"))
+            
+            # Heuristic: agent name suggests tool usage
+            for tool_name, tool_asset in tools.items():
+                if tool_name in agent_name_lower or "tool" in agent_name_lower:
+                    report.add_relationship(AssetRelationship(agent, tool_asset, "uses"))
+            
+            # Heuristic: agent name suggests dataset usage
+            for dataset_name, dataset_asset in datasets.items():
+                if dataset_name in agent_name_lower or "data" in agent_name_lower:
+                    report.add_relationship(AssetRelationship(agent, dataset_asset, "uses"))
+
+    def _find_asset_by_name(self, report: InventoryReport, name: str, asset_type: AssetType) -> Optional[Asset]:
+        """Find asset by name and type in report."""
+        candidates = report.get_assets_by_type(asset_type)
+        name_lower = name.lower()
+        for asset in candidates:
+            if asset.name.lower() == name_lower or name_lower in asset.name.lower():
+                return asset
+        return None

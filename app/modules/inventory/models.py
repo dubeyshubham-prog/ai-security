@@ -12,6 +12,7 @@ class AssetType(Enum):
     PROMPT = "prompt"
     API = "api"
     DATASET = "dataset"
+    TOOL = "tool"
 
 
 @dataclass
@@ -35,6 +36,13 @@ class Asset:
 
 
 @dataclass
+class AssetRelationship:
+    source_asset: Asset
+    target_asset: Asset
+    relationship_type: str  # e.g., "uses", "calls", "references", "contains"
+
+
+@dataclass
 class InventoryReport:
     models: List[Asset] = field(default_factory=list)
     frameworks: List[Asset] = field(default_factory=list)
@@ -44,6 +52,8 @@ class InventoryReport:
     prompts: List[Asset] = field(default_factory=list)
     apis: List[Asset] = field(default_factory=list)
     datasets: List[Asset] = field(default_factory=list)
+    tools: List[Asset] = field(default_factory=list)
+    relationships: List[AssetRelationship] = field(default_factory=list)
 
     def get_assets_by_type(self, asset_type: AssetType) -> List[Asset]:
         mapping = {
@@ -54,12 +64,13 @@ class InventoryReport:
             AssetType.PROMPT: self.prompts,
             AssetType.API: self.apis,
             AssetType.DATASET: self.datasets,
+            AssetType.TOOL: self.tools,
         }
         return mapping.get(asset_type, [])
 
     def all_assets(self) -> List[Asset]:
         return (self.models + self.frameworks + self.agents + 
-                self.knowledge_bases + self.prompts + self.apis + self.datasets)
+                self.knowledge_bases + self.prompts + self.apis + self.datasets + self.tools)
 
     def add_asset(self, asset: Asset) -> None:
         mapping = {
@@ -70,11 +81,17 @@ class InventoryReport:
             AssetType.PROMPT: self.prompts,
             AssetType.API: self.apis,
             AssetType.DATASET: self.datasets,
+            AssetType.TOOL: self.tools,
         }
         assets_list = mapping.get(asset.asset_type)
         if assets_list is not None:
             if asset not in assets_list:
                 assets_list.append(asset)
+
+    def add_relationship(self, relationship: AssetRelationship) -> None:
+        """Add a relationship if not already present."""
+        if relationship not in self.relationships:
+            self.relationships.append(relationship)
 
     def get_top_assets_per_category(self, top_n: int = 10) -> Dict[AssetType, List[Asset]]:
         """Get top N assets per category based on occurrence count."""

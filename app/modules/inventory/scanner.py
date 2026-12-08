@@ -87,12 +87,32 @@ def scan_project(project_path: str) -> InventoryReport:
     Flow:
     1. Scan files recursively
     2. Extract AI assets (models, frameworks) from file contents
-    3. Return enhanced InventoryReport
+    3. Detect relationships between assets
+    4. Return enhanced InventoryReport
     """
     scanner = InventoryScanner(project_path)
     report = scanner.scan()
     extractor = InventoryExtractor(project_path)
-    return extractor.extract(report)
+    report = extractor.extract(report)
+    
+    # Print relationship summary
+    _print_relationships(report)
+    
+    return report
+
+
+def _print_relationships(report: InventoryReport) -> None:
+    """Print all detected relationships."""
+    if not report.relationships:
+        print("\nNo relationships detected.")
+        return
+    
+    print(f"\n=== ASSET RELATIONSHIPS ({len(report.relationships)}) ===")
+    for i, rel in enumerate(report.relationships, 1):
+        src = f"{rel.source_asset.asset_type.value}:{rel.source_asset.name}"
+        tgt = f"{rel.target_asset.asset_type.value}:{rel.target_asset.name}"
+        print(f"  {i}. {src} --[{rel.relationship_type}]--> {tgt}")
+    print("=" * 50)
 
 
 if __name__ == "__main__":
