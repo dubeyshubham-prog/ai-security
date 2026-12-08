@@ -46,13 +46,14 @@
         .status-failed { background: #fee2e2; color: #991b1b; }
         .status-pending { background: #e5e7eb; color: #374151; }
         .edge-label { font-size: 10px; background: white; padding: 2px 6px; border-radius: 4px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+        .dependency-edge { stroke: #8b5cf6 !important; stroke-width: 3px !important; }
     </style>
 </head>
 <body class="bg-gray-50 min-h-screen">
     <div id="root"></div>
 
     <script type="text/babel">
-        const { useState, useEffect, useCallback, useRef } = React;
+        const { useState, useEffect, useCallback, useRef, useMemo } = React;
         const { ReactFlow, Background, Controls, MiniMap, NodeTypes, EdgeTypes, useNodesState, useEdgesState, addEdge, MarkerType, Handle, Position } = ReactFlow;
 
         // Custom Node Component
@@ -104,26 +105,28 @@
         };
 
         // Custom Edge Component with Label
-        const LabeledEdge = ({ id, sourceX, sourceY, targetX, targetY, label, ...rest }) => {
+        const LabeledEdge = ({ id, sourceX, sourceY, targetX, targetY, label, data, ...rest }) => {
             const [srcX, srcY, tgtX, tgtY] = [sourceX, sourceY, targetX, targetY];
             const midX = (srcX + tgtX) / 2;
             const midY = (srcY + tgtY) / 2;
+            const isDependency = data?.isDependency === true;
             
             return (
                 <>
                     <path
                         {...rest}
                         d={`M${srcX},${srcY} C${midX},${srcY} ${midX},${tgtY} ${tgtX},${tgtY}`}
-                        strokeWidth={2}
-                        stroke="#9ca3af"
+                        strokeWidth={isDependency ? 3 : 2}
+                        stroke={isDependency ? '#8b5cf6' : '#9ca3af'}
                         fill="none"
                         markerEnd={MarkerType.ArrowClosed}
-                        style={{transition: 'stroke 0.2s'}}
+                        style={{transition: 'stroke 0.2s', filter: isDependency ? 'drop-shadow(0 0 4px rgba(139,92,246,0.5))' : 'none'}}
+                        className={isDependency ? 'dependency-edge' : ''}
                     />
                     {label && (
                         <text x={midX} y={midY - 10} textAnchor="middle" dominantBaseline="bottom">
                             <foreignObject x={midX - 50} y={midY - 25} width={100} height={20}>
-                                <div xmlns="http://www.w3.org/1999/xhtml" className="edge-label">{label}</div>
+                                <div xmlns="http://www.w3.org/1999/xhtml" className={`edge-label ${isDependency ? 'text-purple-700 font-medium' : ''}`}>{label}</div>
                             </foreignObject>
                         </text>
                     )}
@@ -144,6 +147,7 @@
             const [edges, setEdges, onEdgesChange] = useEdgesState([]);
             const [error, setError] = useState(null);
             const [lastScanTime, setLastScanTime] = useState(null);
+            const [showDependencyView, setShowDependencyView] = useState(false);
             const pollIntervalRef = useRef(null);
 
             const assetCategories = [
@@ -155,6 +159,28 @@
                 { key: 'api', label: 'APIs', icon: '🔌', color: 'bg-red-100 text-red-600' },
                 { key: 'dataset', label: 'Datasets', icon: '📊', color: 'bg-indigo-100 text-indigo-600' },
             ];
+
+            const dependencyTargetTypes = ['model', 'tool', 'knowledge_base', 'api'];
+
+            // Filter edges for dependency view
+            const filteredEdges = useMemo(() => {
+                if (!showDependencyView) return edges;
+                
+                // Create a map of node id -> node type for quick lookup
+                const nodeTypeMap = {};
+                nodes.forEach(node => {
+                    nodeTypeMap[node.id] = node.data?.type;
+                });
+                
+                return edges.filter(edge => {
+                    const sourceType = nodeTypeMap[edge.source];
+                    const targetType = nodeTypeMap[edge.target];
+                    return sourceType === 'agent' && dependencyTargetTypes.includes(targetType);
+                }).map(edge => ({
+                    ...edge,
+                    data: { ...edge.data, isDependency: true }
+                }));
+            }, [edges, nodes, showDependencyView]);
 
             const startScan = async () => {
                 setError(null);
@@ -287,7 +313,16 @@
                                 <h2 className="text-lg font-semibold text-gray-900">Relationship Graph</h2>
                                 <div className="flex items-center gap-4 text-sm text-gray-500">
                                     <span>Nodes: {nodes.length}</span>
-                                    <span>Edges: {edges.length}</span>
+                                    <span>Edges: {showDependencyView ? filteredEdges.length : edges.length}</span>
+                                    <label className="flex items-center gap-2 cursor-pointer">
+                                        <input
+                                            type="checkbox"
+                                            checked={showDependencyView}
+                                            onChange={(e) => setShowDependencyView(e.target.checked)}
+                                            className="w-4 h-4 text-purple-600 border-gray-300 rounded focus:ring-purple-500"
+                                        />
+                                        <span className="font-medium text-gray-700">Dependency View</span>
+                                    </label>
                                 </div>
                             </div>
                             
@@ -304,7 +339,7 @@
                                 <div className="bg-white rounded-xl border border-gray-200 h-96 relative">
                                     <ReactFlow
                                         nodes={nodes}
-                                        edges={edges}
+                                        edges={showDependencyView ? filteredEdges : edges}
                                         onNodesChange={onNodesChange}
                                         onEdgesChange={onEdgesChange}
                                         onConnect={onConnect}
@@ -341,6 +376,12 @@
                                         <span className="text-gray-600">{cat.label}</span>
                                     </div>
                                 ))}
+                                {showDependencyView && (
+                                    <div className="flex items-center gap-2 border-l pl-4 ml-2">
+                                        <div className="w-6 h-0.5 bg-purple-500"></div>
+                                        <span className="text-gray-600 font-medium">Agent → Dependency</span>
+                                    </div>
+                                )}
                             </div>
                         </section>
                     </main>
