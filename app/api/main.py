@@ -1,4 +1,4 @@
-import threading
+﻿import threading
 import uuid
 from pathlib import Path
 
@@ -132,10 +132,10 @@ def create_inventory_scan(req: InventoryScanRequest):
         relationships_list = []
         for rel in report.relationships:
             relationships_list.append({
-                "source": rel.source,
-                "target": rel.target,
+                "source": rel.source_asset.name,
+                "target": rel.target_asset.name,
                 "relationship_type": rel.relationship_type,
-                "metadata": rel.metadata,
+                
             })
         
         # Count per asset type
@@ -162,4 +162,7 @@ def get_inventory_scan(scan_id: str):
     if scan_id not in INVENTORY_SCANS:
         raise HTTPException(404, "Unknown inventory scan")
     return INVENTORY_SCANS[scan_id]
+
+
+
 
