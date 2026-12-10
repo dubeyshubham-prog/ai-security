@@ -1,7 +1,16 @@
-import httpx
 import copy
+from pathlib import Path
+import re
 from typing import Any, Dict, Union
+import httpx
 from app.targets.loader import Target
+
+
+def _normalize_target_url(url: str) -> str:
+    """When running inside Docker, route host loopback targets via host.docker.internal."""
+    if Path("/.dockerenv").exists() and not re.search(r":9000(?:/|$)", url):
+        return re.sub(r"^(https?://)(?:127\.0\.0\.1|localhost)\b", r"\1host.docker.internal", url)
+    return url
 
 class RestConnector:
     def __init__(self, target: Target):
@@ -51,7 +60,7 @@ class RestConnector:
 
         # Prepare request
         method = self.target.method.upper()
-        url = self.target.url
+        url = _normalize_target_url(self.target.url)
         headers = self.target.headers
         timeout = self.target.timeout
 

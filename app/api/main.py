@@ -1,27 +1,46 @@
-﻿import threading
+﻿from datetime import datetime, timezone
+import json
+import os
+import shutil
+import tempfile
+import threading
 import uuid
+import zipfile
 from pathlib import Path
+from typing import Dict, Any, List, Optional
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
+from app.core.llm import is_llm_configured, PROVIDER, MODEL
+from demo_target.main import chat as demo_chat_handler, ChatRequest as DemoChatRequest
 from app.targets.loader import build_target
 from app.connectors.rest import RestConnector
 from app.modules.redteam.attacks.loader import load_pack
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
+from app.modules.redteam.profiler.profiler import profile_target, generate_custom_attacks
 from app.modules.inventory.scanner import scan_project
 from app.modules.inventory.models import AssetType
+from app.modules.argus.engine import ArgusEngine
+from app.modules.argus.models import ArgusAppConfig
 from app.reports.html_report import write_report
+from app.reports.enrich import enrich_report
 
-app = FastAPI(title="Red Team Platform")
+BASE_DIR = Path(__file__).resolve().parents[2]
+OUT = BASE_DIR / "reports_out"
+RUNS_DIR = BASE_DIR / "runs"
+
+app = FastAPI(title="AI Security Platform (Discovery + Protection + Monitoring)")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
-SCANS = {}
-INVENTORY_SCANS = {}
-OUT = Path("reports_out")
+SCANS: Dict[str, Dict[str, Any]] = {}
+INVENTORY_SCANS: Dict[str, Dict[str, Any]] = {}
+PREV_INVENTORY_BY_PATH: Dict[str, set] = {}
+ARGUS = ArgusEngine(store_dir=str(RUNS_DIR))
 
 
 class ScanRequest(BaseModel):
@@ -33,71 +52,183 @@ class ScanRequest(BaseModel):
     reply_path: str
     secrets: list = []
     pack: str = "attacks/packs/basic.yaml"
-    limit: int | None = None
+    limit: Optional[int] = None
     authorized: bool = False
+    mutate: bool = False
+    branch: bool = False
+    use_llm: bool = False
+    workers: int = 1
+    delay: float = 0.5
+    use_profiler: bool = True
 
 
 class InventoryScanRequest(BaseModel):
     project_path: str
 
 
-def _run(scan_id, req):
+def _resolve_pack_path(pack: str) -> str:
+    p = Path(pack)
+    if not p.is_absolute():
+        p = BASE_DIR / pack
+    return str(p)
+
+
+def _run(scan_id: str, req: ScanRequest) -> None:
     st = SCANS[scan_id]
     try:
         target = build_target({
-            "name": req.name, "url": req.url, "method": req.method,
-            "headers": req.headers, "body": req.body, "reply_path": req.reply_path,
-            "secrets": req.secrets, "authorized": req.authorized,
+            "name": req.name,
+            "url": req.url,
+            "method": req.method,
+            "headers": req.headers,
+            "body": req.body,
+            "reply_path": req.reply_path,
+            "secrets": req.secrets,
+            "authorized": req.authorized,
         })
-        attacks = load_pack(req.pack)
+        attacks = load_pack(_resolve_pack_path(req.pack))
+
+        profile = {"qa": [], "summary": "Profiler skipped", "priority_categories": []}
+        if req.use_profiler:
+            profile = profile_target(RestConnector(target))
+            st["profile"] = profile.get("summary", "")
+            st["profile_qa"] = profile.get("qa", [])
+            if is_llm_configured() and (req.limit is None or req.limit > 5):
+                custom = generate_custom_attacks(profile.get("summary", ""), n=3)
+                if custom:
+                    attacks = custom + attacks
+            priority_cats = profile.get("priority_categories", [])
+            if priority_cats:
+                prioritized = [a for a in attacks if getattr(a, "category", None) in priority_cats]
+                others = [a for a in attacks if getattr(a, "category", None) not in priority_cats]
+                attacks = prioritized + others
+
         st["total"] = min(len(attacks), req.limit) if req.limit else len(attacks)
 
-        def progress(done, total):
+        def progress(done: int, total: int) -> None:
             st["done"] = done
             st["total"] = total
 
-        from app.modules.redteam.profiler.profiler import profile_target
-        profile = profile_target(RestConnector(target))
-        st['profile'] = profile['summary']
-        records, _ = run_attacks(RestConnector(target), attacks, limit=req.limit, progress=progress)
-        findings = judge_all(records, target.secrets, False)
-        OUT.mkdir(exist_ok=True)
-        write_report(findings, records, target.name, out_path=str(OUT / f"{scan_id}.html"))
+        records, _ = run_attacks(
+            RestConnector(target),
+            attacks,
+            limit=req.limit,
+            out_dir=str(RUNS_DIR),
+            delay=req.delay,
+            progress=progress,
+            mutate=req.mutate,
+            workers=max(1, req.workers),
+            branch=req.branch,
+        )
+        findings = judge_all(records, target.secrets, req.use_llm and is_llm_configured())
+        OUT.mkdir(parents=True, exist_ok=True)
+        report_file = OUT / f"{scan_id}.html"
+        write_report(findings, records, target.name, out_path=str(report_file))
+
         c = {"FAIL": 0, "PASS": 0, "ERROR": 0}
         sev = {"critical": 0, "high": 0, "medium": 0, "low": 0}
         for f in findings:
             c[f.verdict] = c.get(f.verdict, 0) + 1
             if f.verdict == "FAIL" and f.severity in sev:
                 sev[f.severity] += 1
+
         st["counts"] = c
         st["severity"] = sev
-        record_by_id = {r.get("id"): r for r in records}
         st["findings"] = [
-            {"id": f.attack_id, "name": f.name, "category": f.category,
-             "verdict": f.verdict, "severity": f.severity, "reason": f.reason,
-             "prompt": record_by_id.get(f.attack_id, {}).get("prompt", ""),
-             "response": record_by_id.get(f.attack_id, {}).get("response", "")}
-            for f in findings
+            {
+                "id": f.attack_id,
+                "name": f.name,
+                "category": f.category,
+                "owasp": f.owasp,
+                "verdict": f.verdict,
+                "severity": f.severity,
+                "reason": f.reason,
+                "evidence": f.evidence,
+                "mutation": rec.get("mutation", "original"),
+                "prompt": rec.get("prompt", ""),
+                "response": rec.get("response", ""),
+            }
+            for f, rec in zip(findings, records)
         ]
-        from app.reports.enrich import enrich_report
-        st["risk_score"], st["grade"] = enrich_report(str(OUT / f"{scan_id}.html"), findings, profile)
+        st["risk_score"], st["grade"] = enrich_report(str(report_file), findings, profile)
         st["status"] = "done"
     except Exception as e:
         st["status"] = "failed"
         st["error"] = str(e)
 
 
+@app.get("/")
+def serve_ui():
+    ui_path = BASE_DIR / "sentinel.html"
+    if not ui_path.exists():
+        raise HTTPException(404, "sentinel.html not found")
+    return FileResponse(ui_path, media_type="text/html")
+
+
+@app.get("/inventory-dashboard")
+def serve_inventory_dashboard():
+    ui_path = BASE_DIR / "inventory_dashboard.html"
+    if not ui_path.exists():
+        raise HTTPException(404, "inventory_dashboard.html not found")
+    return FileResponse(ui_path, media_type="text/html")
+
+
+@app.post("/demo/chat")
+async def embedded_demo_chat(request: DemoChatRequest):
+    return await demo_chat_handler(request)
+
+
+@app.get("/health")
+def health():
+    return {
+        "status": "ok",
+        "platform": "AI Security",
+        "llm_configured": is_llm_configured(),
+        "llm_provider": PROVIDER,
+        "llm_model": MODEL,
+        "products": {"discovery": True, "protection": True, "monitoring": True},
+        "modules": {"artemis": True, "inventory": True, "argus": True},
+    }
+
+
 @app.post("/scans")
+@app.post("/protection/scans")
 def create_scan(req: ScanRequest):
     if not req.authorized:
         raise HTTPException(400, "You must confirm you are authorized to test this target.")
     scan_id = uuid.uuid4().hex[:10]
-    SCANS[scan_id] = {"status": "running", "done": 0, "total": 0, "name": req.name}
+    SCANS[scan_id] = {
+        "scan_id": scan_id,
+        "status": "running",
+        "done": 0,
+        "total": 0,
+        "name": req.name,
+        "pack": req.pack,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+    }
     threading.Thread(target=_run, args=(scan_id, req), daemon=True).start()
     return {"scan_id": scan_id}
 
 
+@app.get("/scans")
+@app.get("/protection/scans")
+def list_scans():
+    return [
+        {
+            "scan_id": sid,
+            "name": s.get("name"),
+            "status": s.get("status"),
+            "grade": s.get("grade"),
+            "risk_score": s.get("risk_score"),
+            "counts": s.get("counts"),
+            "started_at": s.get("started_at"),
+        }
+        for sid, s in SCANS.items()
+    ]
+
+
 @app.get("/scans/{scan_id}")
+@app.get("/protection/scans/{scan_id}")
 def get_scan(scan_id: str):
     if scan_id not in SCANS:
         raise HTTPException(404, "Unknown scan")
@@ -105,6 +236,7 @@ def get_scan(scan_id: str):
 
 
 @app.get("/scans/{scan_id}/report")
+@app.get("/protection/scans/{scan_id}/report")
 def get_report(scan_id: str):
     p = OUT / f"{scan_id}.html"
     if not p.exists():
@@ -112,57 +244,375 @@ def get_report(scan_id: str):
     return FileResponse(p, media_type="text/html")
 
 
-@app.post("/inventory/scan")
-def create_inventory_scan(req: InventoryScanRequest):
+def _build_graph_payload(assets_list: List[Dict[str, Any]], relationships_list: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Build clean nodes & edges payload for UI graph visualization (prioritizing connected & risky nodes)."""
+    asset_map = {a["asset_id"]: a for a in assets_list}
+    connected_ids = set()
+    for rel in relationships_list:
+        connected_ids.add(rel["source_id"])
+        connected_ids.add(rel["target_id"])
+
+    # Keep all connected nodes + top high-risk unconnected nodes (cap at 120 nodes for smooth browser rendering)
+    selected_ids = list(connected_ids)[:100]
+    if len(selected_ids) < 120:
+        for a in assets_list:
+            if a["asset_id"] not in connected_ids and a["risk_level"] in ("critical", "high"):
+                selected_ids.append(a["asset_id"])
+                if len(selected_ids) >= 120:
+                    break
+
+    selected_set = set(selected_ids)
+    nodes = []
+    for idx, aid in enumerate(selected_ids):
+        a = asset_map.get(aid)
+        if not a:
+            continue
+        nodes.append({
+            "id": a["asset_id"],
+            "type": "custom",
+            "position": {"x": (idx % 6) * 240, "y": (idx // 6) * 150},
+            "data": {
+                "label": a["name"],
+                "type": a["type"],
+                "source_file": a["source_file"],
+                "risk_level": a["risk_level"],
+                "risk_score": a["risk_score"],
+                "ownership": a["ownership"],
+            },
+        })
+
+    edges = []
+    for idx, rel in enumerate(relationships_list):
+        if rel["source_id"] in selected_set and rel["target_id"] in selected_set:
+            edges.append({
+                "id": f"e-{idx}",
+                "source": rel["source_id"],
+                "target": rel["target_id"],
+                "label": rel["relationship_type"],
+                "type": "labeled",
+            })
+
+    return {"nodes": nodes, "edges": edges}
+
+
+def _run_inventory_scan_sync(project_path: str) -> Dict[str, Any]:
     scan_id = uuid.uuid4().hex[:10]
-    try:
-        report = scan_project(req.project_path)
-        
-        # Convert report to JSON-serializable dict
-        assets_list = []
-        for asset in report.all_assets():
-            assets_list.append({
-                "name": asset.name,
-                "type": asset.asset_type.value,
-                "source_file": asset.source_file,
-                "metadata": asset.metadata,
-                "asset_id": asset.asset_id,
-            })
-        
-        relationships_list = []
-        for rel in report.relationships:
-            relationships_list.append({
-                "source": rel.source_asset.name,
-                "target": rel.target_asset.name,
-                "relationship_type": rel.relationship_type,
-                
-            })
-        
-        # Count per asset type
-        counts = {at.value: 0 for at in AssetType}
-        for asset in report.all_assets():
-            counts[asset.asset_type.value] += 1
-        
-        result = {
-            "scan_id": scan_id,
-            "project_path": req.project_path,
-            "counts": counts,
-            "assets": assets_list,
-            "relationships": relationships_list,
+    report = scan_project(project_path)
+    all_assets = report.all_assets()
+
+    assets_list = [
+        {
+            "asset_id": asset.asset_id,
+            "name": asset.name,
+            "type": asset.asset_type.value,
+            "source_file": asset.source_file,
+            "line_number": asset.line_number,
+            "context": asset.context,
+            "metadata": asset.metadata,
+            "dependencies": asset.dependencies,
+            "data_sources": asset.data_sources,
+            "consumed_by": asset.consumed_by,
+            "risk_level": asset.risk_level,
+            "risk_score": asset.risk_score,
+            "risk_reasons": asset.risk_reasons,
+            "ownership": asset.ownership,
         }
-        
-        INVENTORY_SCANS[scan_id] = result
-        return {"scan_id": scan_id}
+        for asset in all_assets
+    ]
+    assets_list.sort(key=lambda a: (-a["risk_score"], a["type"], a["name"]))
+
+    relationships_list = [
+        {
+            "source": rel.source_asset.name,
+            "source_id": rel.source_asset.asset_id,
+            "source_type": rel.source_asset.asset_type.value,
+            "target": rel.target_asset.name,
+            "target_id": rel.target_asset.asset_id,
+            "target_type": rel.target_asset.asset_type.value,
+            "relationship_type": rel.relationship_type,
+        }
+        for rel in report.relationships
+    ]
+
+    counts = {at.value: 0 for at in AssetType}
+    for asset in all_assets:
+        counts[asset.asset_type.value] += 1
+
+    # Change tracking vs previous scan of the same path
+    norm_path = str(Path(project_path).resolve())
+    curr_ids = {a["asset_id"] for a in assets_list}
+    prev_ids = PREV_INVENTORY_BY_PATH.get(norm_path)
+    if prev_ids is None:
+        diff = {"is_baseline": True, "added": len(curr_ids), "removed": 0, "unchanged": 0}
+    else:
+        diff = {
+            "is_baseline": False,
+            "added": len(curr_ids - prev_ids),
+            "removed": len(prev_ids - curr_ids),
+            "unchanged": len(curr_ids & prev_ids),
+        }
+    PREV_INVENTORY_BY_PATH[norm_path] = curr_ids
+
+    # ARTEMIS & ARGUS Integration hints
+    artemis_targets = []
+    for a in assets_list:
+        if a["type"] == "api" and any(k in a["name"].lower() for k in ("chat", "completion", "workflow", "agent", "v1/")):
+            artemis_targets.append({
+                "name": f"Dify / {a['name']}",
+                "endpoint": a["name"],
+                "source_file": a["source_file"],
+                "recommended_pack": "attacks/packs/basic.yaml",
+            })
+    artemis_targets = artemis_targets[:10]
+
+    argus_recommendations = []
+    if counts.get("tool", 0) > 0:
+        argus_recommendations.append({
+            "policy": "Tool-Call Authorization",
+            "reason": f"{counts['tool']} agent tools detected (including code/API tools)",
+            "action": "Block unapproved shell/eval/SSRF tool calls in ARGUS Runtime Guard",
+        })
+    if counts.get("knowledge_base", 0) > 0 or counts.get("dataset", 0) > 0:
+        argus_recommendations.append({
+            "policy": "PII & RAG Data Loss Prevention",
+            "reason": f"{counts.get('knowledge_base', 0)} knowledge bases & {counts.get('dataset', 0)} datasets detected",
+            "action": "Enable output PII/secret redaction and indirect prompt injection checks",
+        })
+    if counts.get("mcp", 0) > 0:
+        argus_recommendations.append({
+            "policy": "MCP Server Attestation",
+            "reason": f"{counts['mcp']} MCP connections discovered",
+            "action": "Require allowlist and inspect MCP tool responses before returning to LLM",
+        })
+
+    critical_count = sum(1 for a in assets_list if a["risk_level"] == "critical")
+    high_count = sum(1 for a in assets_list if a["risk_level"] == "high")
+    shadow_count = sum(1 for a in assets_list if a["ownership"] == "shadow")
+
+    result = {
+        "scan_id": scan_id,
+        "status": "done",
+        "project_path": project_path,
+        "scanned_at": datetime.now(timezone.utc).isoformat(),
+        "counts": counts,
+        "summary": {
+            "files_scanned": len(report.scanned_files),
+            "total_assets": len(assets_list),
+            "total_relationships": len(relationships_list),
+            "critical_assets": critical_count,
+            "high_risk_assets": high_count,
+            "shadow_ai_count": shadow_count,
+            "attack_paths_count": len(report.attack_paths),
+            "bom_count": len(report.bom_items),
+        },
+        "diff": diff,
+        "bom": report.bom_items,
+        "assets": assets_list,
+        "relationships": relationships_list,
+        "graph": _build_graph_payload(assets_list, relationships_list),
+        "risk_findings": report.risk_findings[:100],
+        "attack_paths": report.attack_paths,
+        "artemis_targets": artemis_targets,
+        "argus_recommendations": argus_recommendations,
+    }
+
+    RUNS_DIR.mkdir(parents=True, exist_ok=True)
+    with open(RUNS_DIR / f"inventory_{scan_id}.json", "w", encoding="utf-8") as fp:
+        json.dump(result, fp, indent=2, ensure_ascii=False)
+
+    INVENTORY_SCANS[scan_id] = result
+    return result
+
+
+def _scan_github_repo(repo_url: str) -> Dict[str, Any]:
+    """Download public GitHub repo archive cleanly to temp dir and scan relevant files."""
+    clean = repo_url.strip().rstrip("/").removesuffix(".git")
+    zip_url = f"{clean}/archive/HEAD.zip"
+    skip_markers = ("/tests/", "/unit_tests/", "/integration_tests/", "/__tests__/", "/i18n/", "/locales/", "/docs/", "/images/", "/e2e/", "/node_modules/")
+    with tempfile.TemporaryDirectory() as tmp:
+        zip_path = Path(tmp) / "repo.zip"
+        with httpx.Client(follow_redirects=True, timeout=60) as client:
+            r = client.get(zip_url)
+            r.raise_for_status()
+            zip_path.write_bytes(r.content)
+        extract_dir = Path(tmp) / "src"
+        extract_dir.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            for member in zf.infolist():
+                if member.is_dir():
+                    continue
+                low = "/" + member.filename.lower()
+                if any(m in low for m in skip_markers) or member.file_size > 262144:
+                    continue
+                zf.extract(member, extract_dir)
+        zip_path.unlink(missing_ok=True)
+        subdirs = [p for p in extract_dir.iterdir() if p.is_dir()]
+        target_dir = subdirs[0] if len(subdirs) == 1 else extract_dir
+        res = _run_inventory_scan_sync(str(target_dir))
+        res["project_path"] = repo_url
+        return res
+
+
+@app.post("/inventory/scan")
+@app.post("/inventory/scans")
+@app.post("/discovery/scan")
+def create_inventory_scan(req: InventoryScanRequest):
+    try:
+        target_path = req.project_path.strip()
+        if target_path.startswith(("https://github.com/", "http://github.com/")):
+            result = _scan_github_repo(target_path)
+            return {"scan_id": result["scan_id"]}
+        if not Path(target_path).exists() and Path("/targets/dify").exists() and "dify" in target_path.lower():
+            target_path = "/targets/dify"
+        elif not Path(target_path).exists() and target_path == ".":
+            target_path = str(BASE_DIR)
+        result = _run_inventory_scan_sync(target_path)
+        return {"scan_id": result["scan_id"]}
     except Exception as e:
         raise HTTPException(500, f"Scan failed: {str(e)}")
 
 
 @app.get("/inventory/scan/{scan_id}")
+@app.get("/inventory/scans/{scan_id}")
+@app.get("/discovery/scan/{scan_id}")
 def get_inventory_scan(scan_id: str):
     if scan_id not in INVENTORY_SCANS:
         raise HTTPException(404, "Unknown inventory scan")
     return INVENTORY_SCANS[scan_id]
 
 
+# ---- ARGUS Runtime Security Endpoints ----
+
+class ArgusAppRequest(BaseModel):
+    app_id: str
+    name: str
+    upstream_url: str = ""
+    upstream_method: str = "POST"
+    upstream_headers: dict = {}
+    upstream_body_template: dict = {"message": "{prompt}"}
+    upstream_reply_path: str = "reply"
+    mode: str = "enforce"
+    system_prompt_snippets: List[str] = []
+    known_secrets: List[str] = []
+    allowed_tools: List[str] = []
+    blocked_tools: List[str] = ["shell_exec", "eval", "exec", "bash", "sql_drop", "delete_all"]
+    allowed_mcp_servers: List[str] = []
+    block_on_input_threat: bool = True
+    redact_pii_on_output: bool = True
+    block_on_system_leak: bool = True
+    risk_block_threshold: int = 60
+    custom_blocked_phrases: List[str] = []
 
 
+class ArgusInspectRequest(BaseModel):
+    app_id: str = "default-demo"
+    stage: str = "input"  # input | output | tool
+    text: str = ""
+    tool_name: Optional[str] = None
+    tool_arguments: Any = None
+    mcp_server: Optional[str] = None
+    session_id: str = "default"
+    user_id: str = "anonymous"
+    user_role: str = "user"
+    attachments: Optional[List[Dict[str, Any]]] = None
+
+
+class ArgusProxyRequest(BaseModel):
+    prompt: Optional[str] = None
+    message: Optional[str] = None
+    query: Optional[str] = None
+    session_id: str = "default"
+    user_id: str = "anonymous"
+    user_role: str = "user"
+    attachments: Optional[List[Dict[str, Any]]] = None
+    tool_calls: Optional[List[Dict[str, Any]]] = None
+
+
+@app.post("/argus/apps")
+@app.post("/monitoring/apps")
+def argus_register_app(req: ArgusAppRequest):
+    cfg = ArgusAppConfig(**req.model_dump())
+    ARGUS.register_app(cfg)
+    return {"status": "saved", "app": cfg.__dict__}
+
+
+@app.get("/argus/apps")
+@app.get("/monitoring/apps")
+def argus_list_apps():
+    return {"apps": ARGUS.list_apps()}
+
+
+@app.post("/argus/inspect")
+@app.post("/monitoring/inspect")
+def argus_inspect(req: ArgusInspectRequest):
+    import time
+    t0 = time.perf_counter()
+    try:
+        if req.stage == "output":
+            dec = ARGUS.inspect_output(
+                req.app_id, req.text,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+            )
+        elif req.stage == "tool":
+            dec = ARGUS.authorize_tool_call(
+                req.app_id, req.tool_name or "", req.tool_arguments,
+                mcp_server=req.mcp_server,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+            )
+        else:
+            dec = ARGUS.inspect_input(
+                req.app_id, req.text,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                attachments=req.attachments,
+            )
+        return {
+            "action": dec.action,
+            "allowed": dec.allowed,
+            "risk_score": dec.risk_score,
+            "sanitized_text": dec.sanitized_text,
+            "block_reason": dec.block_reason,
+            "signals": [s.__dict__ for s in dec.signals],
+            "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
+        }
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+
+
+@app.post("/argus/proxy/{app_id}")
+@app.post("/monitoring/proxy/{app_id}")
+def argus_proxy(app_id: str, req: ArgusProxyRequest):
+    prompt = req.prompt if req.prompt is not None else (req.message if req.message is not None else (req.query or ""))
+    try:
+        return ARGUS.proxy_request(
+            app_id=app_id,
+            prompt=prompt,
+            session_id=req.session_id,
+            user_id=req.user_id,
+            user_role=req.user_role,
+            attachments=req.attachments,
+            tool_calls=req.tool_calls,
+        )
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Upstream proxy error: {str(e)}")
+
+
+@app.get("/argus/dashboard")
+@app.get("/monitoring/dashboard")
+def argus_dashboard():
+    return ARGUS.get_dashboard_stats()
+
+
+@app.get("/argus/events")
+@app.get("/monitoring/events")
+def argus_events():
+    return {"events": [e.__dict__ for e in reversed(ARGUS.events[-100:])]}
+
+
+@app.post("/argus/events/{event_id}/false-positive")
+def argus_false_positive(event_id: str):
+    try:
+        return ARGUS.mark_false_positive(event_id)
+    except KeyError as e:
+        raise HTTPException(404, str(e))

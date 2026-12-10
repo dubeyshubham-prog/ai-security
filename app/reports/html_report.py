@@ -11,7 +11,7 @@ TEMPLATE = """
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Red Team Report - {{ target_name }}</title>
+    <title>AI Security — Protection Report - {{ target_name }}</title>
     <style>
         body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; line-height: 1.6; color: #333; max-width: 1200px; margin: 0 auto; padding: 20px; }
         h1, h2, h3 { color: #2c3e50; }
@@ -47,7 +47,7 @@ TEMPLATE = """
 </head>
 <body>
     <div class="header">
-        <h1>Red Team Assessment Report</h1>
+        <h1>AI Security — Protection Assessment Report</h1>
         <div class="meta">Target: {{ target_name }} | Generated: {{ date }}</div>
     </div>
 

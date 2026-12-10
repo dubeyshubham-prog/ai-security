@@ -1,0 +1,10 @@
+venv
+.venv
+.git
+__pycache__
+*.pyc
+.pytest_cache
+.idea
+runs
+reports_out
+.aider*

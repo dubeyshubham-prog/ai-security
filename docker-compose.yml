@@ -1,0 +1,15 @@
+services:
+  ai-security:
+    build: .
+    container_name: ai-security-platform
+    ports:
+      - "9000:9000"
+    env_file:
+      - .env
+    volumes:
+      - ./runs:/app/runs
+      - ./reports_out:/app/reports_out
+      - C:/security_platform/dify:/targets/dify:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

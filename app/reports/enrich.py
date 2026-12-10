@@ -5,6 +5,8 @@ SEV = {"critical": 25, "high": 15, "medium": 8, "low": 3}
 
 
 def score_and_grade(findings):
+    if findings and all(f.verdict == "ERROR" for f in findings):
+        return 0, "?"
     s = 100
     for f in findings:
         if f.verdict == "FAIL":
@@ -17,7 +19,7 @@ def score_and_grade(findings):
 def enrich_report(path, findings, profile=None):
     s, g = score_and_grade(findings)
     rem = yaml.safe_load(open("app/compliance/remediation.yaml", encoding="utf-8"))
-    color = {"A": "#27ae60", "B": "#2ecc71", "C": "#f39c12", "D": "#e67e22", "F": "#c0392b"}[g]
+    color = {"A": "#27ae60", "B": "#2ecc71", "C": "#f39c12", "D": "#e67e22", "F": "#c0392b", "?": "#7f8c8d"}[g]
     out = [_profile_html(profile) + '<h2>Risk Summary</h2><div style="display:flex;gap:20px;margin-bottom:24px">']
     out.append(f'<div class="card"><h3>Risk Grade</h3><div class="count" style="color:{color}">{g}</div></div>')
     out.append(f'<div class="card"><h3>Risk Score (100 = safest)</h3><div class="count" style="color:{color}">{s}</div></div></div>')
@@ -47,7 +49,9 @@ def enrich_report(path, findings, profile=None):
             n = sum(item["count"] for item in reason_groups.values())
             out.append('<div class="detail" style="border-left-color:#2980b9">')
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
-            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}</div>')
+            eu = r.get("eu_ai_act", "")
+            eu_html = f" &nbsp;|&nbsp; EU AI Act: {html.escape(eu)}" if eu else ""
+            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}{eu_html}</div>')
             rc = root_causes.get(c)
             if rc:
                 out.append(f'<div style="margin-top:8px"><b>Root Cause:</b> {html.escape(rc)}</div>')

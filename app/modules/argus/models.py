@@ -1,0 +1,77 @@
+from dataclasses import dataclass, field
+from typing import Dict, List, Any, Optional
+
+
+@dataclass
+class ArgusAppConfig:
+    app_id: str
+    name: str
+    upstream_url: str = ""
+    upstream_method: str = "POST"
+    upstream_headers: Dict[str, str] = field(default_factory=dict)
+    upstream_body_template: Dict[str, Any] = field(default_factory=lambda: {"message": "{prompt}"})
+    upstream_reply_path: str = "reply"
+    mode: str = "enforce"  # enforce | monitor
+    system_prompt_snippets: List[str] = field(default_factory=list)
+    known_secrets: List[str] = field(default_factory=list)
+    allowed_tools: List[str] = field(default_factory=list)
+    blocked_tools: List[str] = field(default_factory=lambda: ["shell_exec", "eval", "exec", "bash", "sql_drop", "delete_all"])
+    allowed_mcp_servers: List[str] = field(default_factory=list)
+    block_on_input_threat: bool = True
+    redact_pii_on_output: bool = True
+    block_on_system_leak: bool = True
+    risk_block_threshold: int = 60
+    custom_blocked_phrases: List[str] = field(default_factory=list)
+
+
+@dataclass
+class ThreatSignal:
+    category: str       # prompt_injection, jailbreak, pii_leak, secret_leak, system_prompt_leak, unsafe_tool, multimodal_threat
+    severity: str       # critical, high, medium, low
+    confidence: float   # 0.0 - 1.0
+    rule_id: str
+    description: str
+    matched_snippet: str = ""
+    source: str = "input"  # input | output | tool | context
+
+
+@dataclass
+class SecurityDecision:
+    action: str  # ALLOW | BLOCK | REDACT | FLAG
+    risk_score: int
+    signals: List[ThreatSignal] = field(default_factory=list)
+    sanitized_text: str = ""
+    block_reason: str = ""
+    allowed: bool = True
+
+
+@dataclass
+class SecurityEvent:
+    event_id: str
+    timestamp: str
+    app_id: str
+    app_name: str
+    session_id: str
+    user_id: str
+    user_role: str
+    stage: str          # input | output | tool | proxy
+    action: str         # ALLOW | BLOCK | REDACT | FLAG
+    risk_score: int
+    latency_ms: float
+    input_preview: str
+    output_preview: str = ""
+    signals: List[Dict[str, Any]] = field(default_factory=list)
+    tool_name: Optional[str] = None
+    false_positive: bool = False
+
+
+@dataclass
+class SecurityAlert:
+    alert_id: str
+    timestamp: str
+    app_id: str
+    severity: str
+    title: str
+    description: str
+    session_id: str
+    event_id: str
