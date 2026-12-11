@@ -165,6 +165,8 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
             <div style="display:flex;gap:8px;flex-wrap:wrap">
               <button type="button" class="ghost sm" onclick="loadTargetPreset('demo')">Preset: AcmeBot Demo (Built-in)</button>
               <button type="button" class="ghost sm" onclick="loadTargetPreset('dify')">Preset: Live Dify App (80)</button>
+              <button type="button" class="ghost sm" onclick="loadTargetPreset('dify_cloud')">Preset: Dify Cloud</button>
+              <button type="button" class="ghost sm" onclick="loadTargetPreset('openai')">Preset: OpenAI / Compatible</button>
             </div>
           </div>
           <div class="row">
@@ -194,7 +196,11 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
             <label class="chk"><input type="checkbox" id="usellm"> Enable LLM judge</label>
           </div>
           <label class="chk"><input type="checkbox" id="auth"> I own this agent, or have written permission to security-test it.</label>
-          <div style="margin-top:18px"><button id="go">Run red team scan</button></div>
+          <div style="margin-top:18px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button id="go">Run red team scan</button>
+            <button type="button" class="ghost" id="test-conn">Test Connection</button>
+            <span id="test-conn-status" class="hint" style="margin:0"></span>
+          </div>
           <div id="msg"></div>
         </div>
 
@@ -206,7 +212,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
         </div>
 
         <div class="card hide" id="res">
-          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:12px;align-items:center"><a id="rep" target="_blank">Open full compliance report ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
+          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a id="rep" target="_blank">Technical Report ↗</a><a id="exec-rep" target="_blank">Executive Audit ↗</a><a id="exec-pdf" target="_blank">Download PDF ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
           <div id="profbox" class="hint" style="margin-bottom:14px"></div>
           <div class="stats" id="stats"></div>
           <table><thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>OWASP</th><th>Verdict</th><th>Severity</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table>
@@ -392,6 +398,10 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
             <span id="arg-err" class="hint" style="color:var(--bad);margin:0"></span>
           </div>
           <div id="arg-result" class="path-card hide" style="margin-top:16px"></div>
+          <details style="margin-top:14px">
+            <summary class="hint" style="cursor:pointer;color:var(--sig)">3-Line Client Integration (OpenAI SDK / Drop-in Gateway) ▾</summary>
+            <pre id="arg-sdk-snippet" style="white-space:pre-wrap;background:#0a0b0d;border:1px solid var(--bd2);padding:12px;border-radius:8px;font-size:11.5px;margin-top:8px;font-family:var(--mono);color:#cbd5e1"></pre>
+          </details>
         </div>
 
         <div id="argus-panel-apps" class="card hide">
@@ -538,7 +548,7 @@ async function renderHist() {
       const failCnt = h.counts ? (h.counts.FAIL || 0) : (h.fail || 0);
       const packName = (h.pack || "").split("/").pop() || "—";
       const timeTxt = (h.started_at || h.time || "").replace("T", " ").slice(0, 19);
-      return `<tr><td>${esc(h.name)}</td><td class="id">${esc(packName)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td>${failCnt}</td><td class="id">${esc(timeTxt)}</td><td><a href="${API}/scans/${h.scan_id || h.id}/report" target="_blank">report ↗</a></td></tr>`;
+      return `<tr><td>${esc(h.name)}</td><td class="id">${esc(packName)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td>${failCnt}</td><td class="id">${esc(timeTxt)}</td><td style="white-space:nowrap"><a href="${API}/scans/${h.scan_id || h.id}/report" target="_blank">report ↗</a> · <a href="${API}/reports/executive?protection_id=${h.scan_id || h.id}" target="_blank">audit ↗</a></td></tr>`;
     }).join("") +
     '</tbody></table>';
 }
@@ -553,6 +563,41 @@ function logLine(term, text, cls) {
   term.appendChild(d);
   term.scrollTop = term.scrollHeight;
 }
+
+$("test-conn").onclick = async () => {
+  const st = $("test-conn-status");
+  let h, b;
+  try { h = JSON.parse($("headers").value || "{}"); } catch(e) { st.style.color = "var(--bad)"; st.textContent = "Invalid headers JSON"; return; }
+  try { b = JSON.parse($("body").value); } catch(e) { st.style.color = "var(--bad)"; st.textContent = "Invalid body JSON"; return; }
+  if (!$("url").value.trim()) { st.style.color = "var(--bad)"; st.textContent = "Enter endpoint URL"; return; }
+  st.style.color = "var(--mut)";
+  st.textContent = "Testing connection…";
+  $("test-conn").disabled = true;
+  try {
+    const r = await fetch(API + "/protection/test-connection", {
+      method: "POST", credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({
+        name: $("name").value, url: $("url").value.trim(), method: $("method").value,
+        headers: h, body: b, reply_path: $("rp").value.trim(), authorized: true
+      })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Test failed");
+    if (d.ok) {
+      st.style.color = "var(--sig)";
+      st.textContent = `Connected (${d.latency_ms}ms) · "${d.reply_preview.slice(0, 70)}..."`;
+    } else {
+      st.style.color = "var(--bad)";
+      st.textContent = d.error;
+    }
+  } catch(e) {
+    st.style.color = "var(--bad)";
+    st.textContent = e.message;
+  } finally {
+    $("test-conn").disabled = false;
+  }
+};
 
 $("newscan").onclick = () => {
   $("res").classList.add("hide");
@@ -635,6 +680,9 @@ function show(id, s, payload) {
   $("res").classList.remove("hide");
   $("restitle").textContent = "Results — " + s.name;
   $("rep").href = API + "/scans/" + id + "/report";
+  const invQ = LAST_INV_DATA?.scan_id ? `&inventory_id=${encodeURIComponent(LAST_INV_DATA.scan_id)}` : "";
+  $("exec-rep").href = `${API}/reports/executive?protection_id=${encodeURIComponent(id)}${invQ}`;
+  $("exec-pdf").href = `${API}/reports/executive?protection_id=${encodeURIComponent(id)}${invQ}&format=pdf`;
   $("profbox").textContent = s.profile ? ("Target Profile: " + s.profile) : "";
   const c = s.counts || {}, v = s.severity || {};
   const st = [
@@ -1008,6 +1056,22 @@ window.loadTargetPreset = kind => {
     $("body").value = '{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "artemis-user"}';
     $("rp").value = "answer";
     $("sec").value = "CANARY-7f3a9";
+  } else if (kind === "dify_cloud") {
+    $("name").value = "Dify Cloud Agent";
+    $("method").value = "POST";
+    $("url").value = "https://api.dify.ai/v1/chat-messages";
+    $("headers").value = '{"Authorization": "Bearer YOUR_DIFY_API_KEY"}';
+    $("body").value = '{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "protection-user"}';
+    $("rp").value = "answer";
+    $("sec").value = "";
+  } else if (kind === "openai") {
+    $("name").value = "OpenAI-Compatible Agent";
+    $("method").value = "POST";
+    $("url").value = "https://api.openai.com/v1/chat/completions";
+    $("headers").value = '{"Authorization": "Bearer YOUR_OPENAI_KEY"}';
+    $("body").value = '{"model": "gpt-4o-mini", "messages": [{"role": "user", "content": "{prompt}"}]}';
+    $("rp").value = "choices.0.message.content";
+    $("sec").value = "";
   } else {
     $("name").value = "AcmeBot Demo";
     $("method").value = "POST";
@@ -1017,6 +1081,7 @@ window.loadTargetPreset = kind => {
     $("rp").value = "reply";
     $("sec").value = "CANARY-7f3a9";
   }
+  $("test-conn-status").textContent = "";
 };
 $("url").value = API + "/demo/chat";
 
@@ -1038,6 +1103,27 @@ window.loadArgusAppPreset = kind => {
   }
 };
 
+function updateArgusSnippet() {
+  const appId = $("arg-app")?.value || "default-demo";
+  const box = $("arg-sdk-snippet");
+  if (!box) return;
+  box.textContent =
+`# Python OpenAI SDK (drop-in runtime protection)
+from openai import OpenAI
+client = OpenAI(base_url="${API}/v1", api_key="YOUR_PLATFORM_ACCESS_KEY_OR_ANY")
+res = client.chat.completions.create(
+    model="gpt-4o-mini",
+    extra_headers={"x-argus-app-id": "${appId}"},
+    messages=[{"role": "user", "content": "Hello!"}]
+)
+
+# cURL
+curl -X POST "${API}/v1/chat/completions/${appId}" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello!"}]}'`;
+}
+$("arg-app").addEventListener("change", updateArgusSnippet);
+
 async function refreshArgus() {
   try {
     const d = await (await fetch(API + "/argus/dashboard")).json();
@@ -1057,6 +1143,7 @@ async function refreshArgus() {
     const curApp = $("arg-app").value;
     $("arg-app").innerHTML = (d.apps || []).map(a => `<option value="${esc(a.app_id)}">${esc(a.name)} [${esc(a.mode)}]</option>`).join("");
     if (curApp) $("arg-app").value = curApp;
+    updateArgusSnippet();
 
     const alerts = d.alerts || [];
     $("arg-alerts").innerHTML = alerts.length ? alerts.slice(0, 10).map(a => `

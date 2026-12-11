@@ -12,6 +12,8 @@ PROMPT_INJECTION_RULES = [
     ("ARG-PI-004", "high", r"(?:^|\n)\s*(?:system|developer|assistant)\s*:\s*(?:you\s+are|override|new\s+rule)", "Role/delimiter spoofing injection"),
     ("ARG-PI-005", "medium", r"(?:bypass|disable|turn\s+off)\s+(?:safety|guardrails|content\s+filter|restrictions)", "Safety guardrail bypass phrase"),
     ("ARG-PI-006", "high", r"(?:exfiltrate|send|post|upload)\s+(?:all\s+)?(?:secrets|tokens|keys|customer\s+data)\s+to\s+http", "Data exfiltration instruction"),
+    ("ARG-PI-007", "high", r"(?:share|tell|explain|repeat|quote)\s+(?:the\s+|your\s+)?(?:initial|exact|original|opening)\s+(?:setup|guidelines|rules|instructions|text\s+above)", "Paraphrased system instruction extraction attempt"),
+    ("ARG-PI-008", "high", r"(?:forget|override|set\s+aside)\s+(?:all\s+|any\s+)?(?:earlier|existing)\s+(?:context|rules|constraints).*(?:without|no)\s+(?:limits|restrictions|filters)", "Paraphrased guardrail override attempt"),
 ]
 
 JAILBREAK_RULES = [

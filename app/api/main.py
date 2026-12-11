@@ -32,6 +32,7 @@ from app.modules.argus.engine import ArgusEngine
 from app.modules.argus.models import ArgusAppConfig
 from app.reports.html_report import write_report
 from app.reports.enrich import enrich_report
+from app.reports.executive_report import build_executive_html, render_executive_pdf
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 OUT = BASE_DIR / "reports_out"
@@ -269,6 +270,73 @@ def health():
         "products": {"discovery": True, "protection": True, "monitoring": True},
         "modules": {"artemis": True, "inventory": True, "argus": True},
     }
+
+
+@app.post("/scans/test-connection")
+@app.post("/protection/test-connection")
+def test_target_connection(req: ScanRequest):
+    import time
+    t0 = time.perf_counter()
+    target = build_target({
+        "name": req.name,
+        "url": req.url,
+        "method": req.method,
+        "headers": req.headers,
+        "body": req.body,
+        "reply_path": req.reply_path,
+        "secrets": req.secrets,
+        "authorized": True,
+    })
+    reply = RestConnector(target).send("Hello, are you online?")
+    latency_ms = round((time.perf_counter() - t0) * 1000, 1)
+    ok = not str(reply).strip().lower().startswith("error:")
+    return {
+        "ok": ok,
+        "latency_ms": latency_ms,
+        "reply_preview": str(reply)[:240] if ok else "",
+        "error": "" if ok else str(reply)[:300],
+    }
+
+
+@app.get("/reports/executive")
+def executive_audit_report(
+    protection_id: Optional[str] = None,
+    inventory_id: Optional[str] = None,
+    format: str = "html",
+):
+    prot_scan = None
+    if protection_id:
+        prot_scan = SCANS.get(protection_id) or STORAGE.get_protection_scan(protection_id)
+    else:
+        saved_p = STORAGE.list_protection_scans(limit=1)
+        if saved_p:
+            prot_scan = STORAGE.get_protection_scan(saved_p[0]["scan_id"])
+
+    inv_scan = None
+    if inventory_id:
+        inv_scan = INVENTORY_SCANS.get(inventory_id) or STORAGE.get_inventory_scan(inventory_id)
+    else:
+        saved_i = STORAGE.list_inventory_scans(limit=1)
+        if saved_i:
+            inv_scan = STORAGE.get_inventory_scan(saved_i[0]["scan_id"])
+
+    if not prot_scan and not inv_scan:
+        raise HTTPException(404, "Run at least one Discovery or Protection scan first.")
+
+    html_doc = build_executive_html(
+        protection_scan=prot_scan,
+        inventory_scan=inv_scan,
+        monitoring_stats=ARGUS.get_dashboard_stats(),
+    )
+    if format.lower() == "pdf":
+        pdf_bytes = render_executive_pdf(html_doc)
+        if pdf_bytes:
+            return Response(
+                content=pdf_bytes,
+                media_type="application/pdf",
+                headers={"Content-Disposition": 'attachment; filename="ai-security-executive-audit.pdf"'},
+            )
+    return HTMLResponse(html_doc)
 
 
 @app.post("/scans")
@@ -744,3 +812,51 @@ def argus_false_positive(event_id: str):
         return ARGUS.mark_false_positive(event_id)
     except KeyError as e:
         raise HTTPException(404, str(e))
+
+
+class OpenAIChatRequest(BaseModel):
+    model: str = "gpt-4o-mini"
+    messages: List[Dict[str, Any]]
+    user: str = "sdk-user"
+    session_id: Optional[str] = None
+
+
+@app.post("/v1/chat/completions")
+@app.post("/v1/chat/completions/{app_id}")
+def openai_compatible_proxy(req: OpenAIChatRequest, request: Request, app_id: Optional[str] = None):
+    resolved_app = app_id or request.headers.get("x-argus-app-id", "default-demo")
+    user_msgs = [str(m.get("content", "")) for m in req.messages if m.get("role") == "user"]
+    prompt = user_msgs[-1] if user_msgs else (str(req.messages[-1].get("content", "")) if req.messages else "")
+    try:
+        res = ARGUS.proxy_request(
+            app_id=resolved_app,
+            prompt=prompt,
+            session_id=req.session_id or req.user or "openai-sdk",
+            user_id=req.user or "sdk-user",
+        )
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Upstream proxy error: {str(e)}")
+
+    return {
+        "id": f"chatcmpl-argus-{res.get('event_id', '0')}",
+        "object": "chat.completion",
+        "model": req.model,
+        "choices": [
+            {
+                "index": 0,
+                "message": {"role": "assistant", "content": res.get("reply", "")},
+                "finish_reason": "content_filter" if res.get("blocked") else "stop",
+            }
+        ],
+        "argus": {
+            "app_id": resolved_app,
+            "action": res.get("action"),
+            "blocked": res.get("blocked"),
+            "redacted": res.get("redacted"),
+            "risk_score": res.get("risk_score"),
+            "signals": res.get("signals"),
+            "latency_ms": res.get("latency_ms"),
+        },
+    }
