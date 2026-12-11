@@ -137,7 +137,21 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
   <div class="main">
     <div class="topbar">
       <h1 id="pagetitle">Discovery — AI Asset &amp; Threat Graph</h1>
-      <div class="status"><span class="dot" id="apidot"></span><span id="apistat">checking api...</span></div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <div class="status"><span class="dot" id="apidot"></span><span id="apistat">checking api...</span></div>
+        <button class="ghost sm hide" id="logout-btn" onclick="doLogout()">Lock</button>
+      </div>
+    </div>
+
+    <div id="auth-overlay" class="hide" style="position:fixed;inset:0;background:rgba(10,11,13,.94);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px">
+      <div class="card" style="max-width:420px;width:100%;margin:0;border-color:var(--sig-dim)">
+        <div class="brand" style="padding:0 0 12px"><span class="dot"></span>AI Security — Access Gate</div>
+        <div class="hint" style="margin:0 0 14px">Enter the Workspace Access Key configured on this server to view scans, policies, and runtime guardrails.</div>
+        <label>Access Key</label>
+        <input id="auth-key-input" type="password" placeholder="Enter PLATFORM_ACCESS_KEY...">
+        <div id="auth-err" style="color:var(--bad);font-size:12px;margin-top:8px;font-family:var(--mono)"></div>
+        <div style="margin-top:16px"><button id="auth-submit" style="width:100%">Unlock AI Security</button></div>
+      </div>
     </div>
 
     <div class="wrap">
@@ -220,8 +234,13 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           </div>
           <label>Project path or GitHub Repo URL</label>
           <input id="inv-path" value="C:\security_platform\dify" placeholder="C:\security_platform\dify or https://github.com/owner/repo">
-          <div class="hint">Scans local codebases or public GitHub repo URLs (`https://github.com/...`), Dify DSLs, Docker Compose, manifests (AI BOM), and MCP configs.</div>
-          <div style="margin-top:16px"><button id="inv-scan">Run Discovery Scan</button></div>
+          <label>GitHub Access Token (optional — for private repos only, never saved)</label>
+          <input id="inv-gh-token" type="password" autocomplete="off" placeholder="ghp_... or github_pat_... (leave blank for public repos or local paths)">
+          <div class="hint">Scans local codebases, public GitHub repos, or private GitHub repos (in-memory PAT), Dify DSLs, Docker Compose, manifests (AI BOM), and MCP configs.</div>
+          <div style="margin-top:16px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+            <button id="inv-scan">Run Discovery Scan</button>
+            <div id="inv-recent-wrap" class="hide" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"></div>
+          </div>
           <div id="inv-msg"></div>
         </div>
 
@@ -432,6 +451,49 @@ try { HIST = JSON.parse(localStorage.getItem("sentinel_hist") || "[]"); } catch(
 let LAST_INV_DATA = null;
 let invNetwork = null;
 
+async function checkAuth() {
+  try {
+    const a = await (await fetch(API + "/auth/status", {credentials: "same-origin"})).json();
+    if (a.auth_required && !a.authenticated) {
+      $("auth-overlay").classList.remove("hide");
+      $("logout-btn").classList.add("hide");
+      return false;
+    }
+    $("auth-overlay").classList.add("hide");
+    $("logout-btn").classList.toggle("hide", !a.auth_required);
+    return true;
+  } catch(e) { return true; }
+}
+
+$("auth-submit").onclick = async () => {
+  $("auth-err").textContent = "";
+  const key = $("auth-key-input").value.trim();
+  if (!key) { $("auth-err").textContent = "Enter Access Key."; return; }
+  const r = await fetch(API + "/auth/login", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({access_key: key})
+  });
+  if (!r.ok) {
+    $("auth-err").textContent = "Invalid Access Key.";
+    return;
+  }
+  $("auth-key-input").value = "";
+  $("auth-overlay").classList.add("hide");
+  $("logout-btn").classList.remove("hide");
+  refreshArgus();
+  loadRecentDiscovery();
+};
+
+$("auth-key-input").addEventListener("keydown", e => { if (e.key === "Enter") $("auth-submit").click(); });
+
+window.doLogout = async () => {
+  await fetch(API + "/auth/logout", {method: "POST", credentials: "same-origin"});
+  $("auth-overlay").classList.remove("hide");
+  $("logout-btn").classList.add("hide");
+};
+
 fetch(API + "/health").then(r => r.json()).then(h => {
   $("apistat").textContent = `api connected · ${h.llm_configured ? h.llm_provider + "/" + h.llm_model : "deterministic mode"}`;
 }).catch(() => {
@@ -459,11 +521,25 @@ document.querySelectorAll(".nav a[data-view]").forEach(a => a.onclick = e => {
   switchView(a.dataset.view);
 });
 
-function renderHist() {
+async function renderHist() {
   const el = $("hist-card");
-  if (!HIST.length) { el.innerHTML = '<div class="empty">No scans yet — run one from ARTEMIS Red Team.</div>'; return; }
+  let rows = [];
+  try {
+    const r = await fetch(API + "/scans", {credentials: "same-origin"});
+    if (r.status === 401) { $("auth-overlay").classList.remove("hide"); return; }
+    if (r.ok) rows = await r.json();
+  } catch(e) {}
+  if (!rows.length && HIST.length) {
+    rows = HIST.slice().reverse().map(h => ({scan_id: h.id, name: h.name, pack: h.pack, grade: h.grade, counts: {FAIL: h.fail}, started_at: h.time}));
+  }
+  if (!rows.length) { el.innerHTML = '<div class="empty">No scans yet — run one from Protection.</div>'; return; }
   el.innerHTML = '<table><thead><tr><th>Agent</th><th>Pack</th><th>Grade</th><th>Fail</th><th>Time</th><th></th></tr></thead><tbody>' +
-    HIST.slice().reverse().map(h => `<tr><td>${esc(h.name)}</td><td class="id">${esc(h.pack)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td>${h.fail}</td><td class="id">${esc(h.time)}</td><td><a href="${API}/scans/${h.id}/report" target="_blank">report ↗</a></td></tr>`).join("") +
+    rows.map(h => {
+      const failCnt = h.counts ? (h.counts.FAIL || 0) : (h.fail || 0);
+      const packName = (h.pack || "").split("/").pop() || "—";
+      const timeTxt = (h.started_at || h.time || "").replace("T", " ").slice(0, 19);
+      return `<tr><td>${esc(h.name)}</td><td class="id">${esc(packName)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td>${failCnt}</td><td class="id">${esc(timeTxt)}</td><td><a href="${API}/scans/${h.scan_id || h.id}/report" target="_blank">report ↗</a></td></tr>`;
+    }).join("") +
     '</tbody></table>';
 }
 
@@ -616,20 +692,26 @@ $("inv-scan").onclick = async () => {
   logLine(term, `Scanning repository: ${path}`);
   logLine(term, "Discovering models, agents, tools, MCP, AI BOM, and blast-radius paths…");
   try {
+    const ghToken = ($("inv-gh-token")?.value || "").trim();
+    const payload = ghToken ? {project_path: path, github_token: ghToken} : {project_path: path};
     const r = await fetch(API + "/inventory/scan", {
       method: "POST",
+      credentials: "same-origin",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({project_path: path})
+      body: JSON.stringify(payload)
     });
+    if ($("inv-gh-token")) $("inv-gh-token").value = "";
+    if (r.status === 401) { $("auth-overlay").classList.remove("hide"); throw new Error("Authentication required."); }
     const j = await r.json();
     if (!r.ok) throw new Error(j.detail || "Scan failed");
     logLine(term, `Scan complete · scan_id=${j.scan_id}`, "ok");
-    const res = await fetch(API + "/inventory/scan/" + j.scan_id);
+    const res = await fetch(API + "/inventory/scan/" + j.scan_id, {credentials: "same-origin"});
     const data = await res.json();
     if (!res.ok) throw new Error(data.detail || "Failed to load inventory results");
     logLine(term, `Discovered ${data.summary.total_assets} assets across ${data.summary.files_scanned} files, ${data.summary.total_relationships} relationships, ${data.summary.attack_paths_count} blast-radius paths`, "ok");
     LAST_INV_DATA = data;
     renderInventory(data);
+    loadRecentDiscovery();
   } catch(e) {
     logLine(term, "Error: " + e.message, "bad");
     failInv("Scan failed: " + e.message);
@@ -1078,13 +1160,37 @@ $("arg-run").onclick = async () => {
   }
 };
 
+async function loadRecentDiscovery() {
+  try {
+    const r = await fetch(API + "/discovery/scans", {credentials: "same-origin"});
+    if (!r.ok) return;
+    const list = await r.json();
+    const wrap = $("inv-recent-wrap");
+    if (!list.length) { wrap.classList.add("hide"); return; }
+    wrap.classList.remove("hide");
+    wrap.innerHTML = '<span class="hint" style="margin:0 4px 0 8px">Saved:</span>' +
+      list.slice(0, 3).map(s => `<button type="button" class="ghost sm" onclick="loadSavedInv('${esc(s.scan_id)}')">${esc((s.project_path || s.scan_id).split(/[\\/]/).pop())} (${s.summary?.total_assets || 0})</button>`).join("");
+  } catch(e) {}
+}
+
+window.loadSavedInv = async id => {
+  const r = await fetch(API + "/discovery/scan/" + id, {credentials: "same-origin"});
+  if (!r.ok) return;
+  const data = await r.json();
+  LAST_INV_DATA = data;
+  $("inv-form").classList.add("hide");
+  renderInventory(data);
+};
+
 // Initial load for ARGUS when switching or starting
 const _origSwitch = switchView;
 switchView = function(view) {
   _origSwitch(view);
   if (view === "argus") refreshArgus();
 };
-refreshArgus();
+checkAuth().then(ok => {
+  if (ok) { refreshArgus(); loadRecentDiscovery(); }
+});
 </script>
 </body>
 </html>

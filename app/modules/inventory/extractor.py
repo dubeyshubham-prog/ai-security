@@ -90,10 +90,6 @@ class InventoryExtractor:
     TOOL_PATTERNS: List[str] = [
         r"@tool(?:\([^)]*\))?\s*\r?\n\s*(?:async\s+)?def\s+(\w+)",
         r"@function_tool(?:\([^)]*\))?\s*\r?\n\s*(?:async\s+)?def\s+(\w+)",
-        r"\bBuiltinTool\b",
-        r"\bWorkflowTool\b",
-        r"\bApiTool\b",
-        r"\bMcpTool\b",
         r"\bcode_interpreter\b",
     ]
 
@@ -179,7 +175,7 @@ class InventoryExtractor:
         "document_repository", "dataset_id", "dataset(",
     ])]
     _COMPILED_TOOLS = [(re.compile(p), a) for p, a in zip(TOOL_PATTERNS, [
-        "@tool", "@function_tool", "BuiltinTool", "WorkflowTool", "ApiTool", "McpTool", "code_interpreter",
+        "@tool", "@function_tool", "code_interpreter",
     ])]
     _COMPILED_MCPS = [(re.compile(p), a) for p, a in zip(MCP_PATTERNS, [
         "mcpServers", "FastMCP", "@mcp.tool", "mcp_server", "McpClient", "ClientSession", "mcp_tool",
@@ -228,15 +224,30 @@ class InventoryExtractor:
         fname_lower = file_path.name.lower()
         if fname_lower in ("pnpm-lock.yaml", "package-lock.json", "yarn.lock", "poetry.lock", "uv.lock"):
             return None
-        if file_path.suffix.lower() not in self.ANALYZABLE_EXTENSIONS and not fname_lower.startswith(".env") and "dockerfile" not in fname_lower:
+        is_data_file = file_path.suffix.lower() in (".csv", ".parquet", ".jsonl")
+        if not is_data_file and file_path.suffix.lower() not in self.ANALYZABLE_EXTENSIONS and not fname_lower.startswith(".env") and "dockerfile" not in fname_lower:
             return None
         try:
-            if not file_path.exists() or file_path.stat().st_size > self.MAX_FILE_BYTES:
+            if not file_path.exists():
+                return None
+            if is_data_file:
+                return (rel_file, file_path, "")
+            if file_path.stat().st_size > self.MAX_FILE_BYTES:
                 return None
             content = file_path.read_text(encoding="utf-8", errors="ignore")
             return (rel_file, file_path, content)
         except Exception:
             return None
+
+    @staticmethod
+    def _is_dify_tool_yaml(rel_file: str) -> bool:
+        norm_rel = "/" + rel_file.replace("\\", "/").lstrip("/").lower()
+        if not norm_rel.endswith((".yml", ".yaml")) or "/builtin_tool/" not in norm_rel:
+            return False
+        if norm_rel.endswith("/_position.yaml"):
+            return False
+        after_builtin = norm_rel.split("/builtin_tool/", 1)[1]
+        return "/tools/" in f"/{after_builtin}"
 
     def extract(self, report: InventoryReport) -> InventoryReport:
         """Extract AI assets, AI BOM, infra/MCP, relationships, lineage, and risk paths."""
@@ -261,7 +272,7 @@ class InventoryExtractor:
                             metadata={"detection_method": "data_file", "category": "dataset"},
                         )
 
-                    if file_path.suffix.lower() in (".yml", ".yaml") and "builtin_tool" in rel_file.replace("\\", "/") and "/tools/" in rel_file.replace("\\", "/"):
+                    if self._is_dify_tool_yaml(rel_file):
                         self._extract_dify_tool_yaml(report, rel_file, content, seen_by_key, file_to_assets)
 
                     if fname_lower in ("pyproject.toml", "package.json") or (fname_lower.startswith("requirements") and fname_lower.endswith(".txt")):
@@ -276,7 +287,8 @@ class InventoryExtractor:
                     if file_path.suffix.lower() == ".json" and "mcpServers" in content:
                         self._extract_mcp_json(report, rel_file, content, seen_by_key, file_to_assets)
 
-                    self._extract_file_patterns(report, rel_file, content, seen_by_key, file_to_assets)
+                    if content:
+                        self._extract_file_patterns(report, rel_file, content, seen_by_key, file_to_assets)
                     if rel_file in file_to_assets and any(a.asset_type in (AssetType.AGENT, AssetType.TOOL, AssetType.MCP) for a in file_to_assets[rel_file]):
                         self._rel_file_cache[rel_file] = content
 

@@ -1,4 +1,6 @@
 ﻿from datetime import datetime, timezone
+import hashlib
+import hmac
 import json
 import os
 import shutil
@@ -10,12 +12,13 @@ from pathlib import Path
 from typing import Dict, Any, List, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from app.core.llm import is_llm_configured, PROVIDER, MODEL
+from app.core.storage import PlatformStorage
 from demo_target.main import chat as demo_chat_handler, ChatRequest as DemoChatRequest
 from app.targets.loader import build_target
 from app.connectors.rest import RestConnector
@@ -39,8 +42,81 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 SCANS: Dict[str, Dict[str, Any]] = {}
 INVENTORY_SCANS: Dict[str, Dict[str, Any]] = {}
-PREV_INVENTORY_BY_PATH: Dict[str, set] = {}
+STORAGE = PlatformStorage(os.getenv("DATABASE_PATH", str(RUNS_DIR / "ai_security.db")))
 ARGUS = ArgusEngine(store_dir=str(RUNS_DIR))
+
+
+def _get_access_key() -> str:
+    return os.getenv("PLATFORM_ACCESS_KEY", "").strip()
+
+
+def _session_token(key: str) -> str:
+    return hmac.new(key.encode("utf-8"), b"ai-security-session-v1", hashlib.sha256).hexdigest()
+
+
+def _is_request_authenticated(request: Request) -> bool:
+    key = _get_access_key()
+    if not key:
+        return True
+    expected_tok = _session_token(key)
+    cookie_tok = request.cookies.get("ai_sec_session", "")
+    if cookie_tok and hmac.compare_digest(cookie_tok, expected_tok):
+        return True
+    auth_hdr = request.headers.get("authorization", "")
+    if auth_hdr.lower().startswith("bearer "):
+        cand = auth_hdr[7:].strip()
+        if hmac.compare_digest(cand, expected_tok) or hmac.compare_digest(cand, key):
+            return True
+    hdr_key = request.headers.get("x-access-key", "").strip()
+    if hdr_key and hmac.compare_digest(hdr_key, key):
+        return True
+    return False
+
+
+_PUBLIC_PATHS = {"/", "/health", "/auth/status", "/auth/login", "/auth/logout", "/favicon.ico", "/demo/chat"}
+
+
+@app.middleware("http")
+async def auth_middleware(request: Request, call_next):
+    if request.method == "OPTIONS" or request.url.path in _PUBLIC_PATHS:
+        return await call_next(request)
+    if not _is_request_authenticated(request):
+        return JSONResponse({"detail": "Authentication required. Enter your Access Key."}, status_code=401)
+    return await call_next(request)
+
+
+class LoginRequest(BaseModel):
+    access_key: str
+
+
+@app.get("/auth/status")
+def auth_status(request: Request):
+    key = _get_access_key()
+    return {"auth_required": bool(key), "authenticated": _is_request_authenticated(request)}
+
+
+@app.post("/auth/login")
+def auth_login(req: LoginRequest, response: Response):
+    key = _get_access_key()
+    if not key:
+        return {"ok": True, "auth_required": False}
+    if not hmac.compare_digest(req.access_key.strip(), key):
+        raise HTTPException(401, "Invalid Access Key")
+    tok = _session_token(key)
+    response.set_cookie(
+        key="ai_sec_session",
+        value=tok,
+        httponly=True,
+        samesite="lax",
+        max_age=60 * 60 * 24 * 7,
+    )
+    return {"ok": True, "auth_required": True, "token": tok}
+
+
+@app.post("/auth/logout")
+def auth_logout(response: Response):
+    response.delete_cookie("ai_sec_session")
+    return {"ok": True}
 
 
 class ScanRequest(BaseModel):
@@ -64,6 +140,7 @@ class ScanRequest(BaseModel):
 
 class InventoryScanRequest(BaseModel):
     project_path: str
+    github_token: Optional[str] = None
 
 
 def _resolve_pack_path(pack: str) -> str:
@@ -152,9 +229,12 @@ def _run(scan_id: str, req: ScanRequest) -> None:
         ]
         st["risk_score"], st["grade"] = enrich_report(str(report_file), findings, profile)
         st["status"] = "done"
+        report_html = report_file.read_text(encoding="utf-8") if report_file.exists() else None
+        STORAGE.save_protection_scan(scan_id, st, report_html=report_html)
     except Exception as e:
         st["status"] = "failed"
         st["error"] = str(e)
+        STORAGE.save_protection_scan(scan_id, st)
 
 
 @app.get("/")
@@ -206,6 +286,7 @@ def create_scan(req: ScanRequest):
         "pack": req.pack,
         "started_at": datetime.now(timezone.utc).isoformat(),
     }
+    STORAGE.save_protection_scan(scan_id, SCANS[scan_id])
     threading.Thread(target=_run, args=(scan_id, req), daemon=True).start()
     return {"scan_id": scan_id}
 
@@ -213,35 +294,42 @@ def create_scan(req: ScanRequest):
 @app.get("/scans")
 @app.get("/protection/scans")
 def list_scans():
-    return [
-        {
+    saved = {s["scan_id"]: s for s in STORAGE.list_protection_scans()}
+    for sid, s in SCANS.items():
+        saved[sid] = {
             "scan_id": sid,
             "name": s.get("name"),
+            "pack": s.get("pack"),
             "status": s.get("status"),
             "grade": s.get("grade"),
             "risk_score": s.get("risk_score"),
             "counts": s.get("counts"),
             "started_at": s.get("started_at"),
         }
-        for sid, s in SCANS.items()
-    ]
+    return sorted(saved.values(), key=lambda x: x.get("started_at") or "", reverse=True)
 
 
 @app.get("/scans/{scan_id}")
 @app.get("/protection/scans/{scan_id}")
 def get_scan(scan_id: str):
-    if scan_id not in SCANS:
+    if scan_id in SCANS:
+        return SCANS[scan_id]
+    stored = STORAGE.get_protection_scan(scan_id)
+    if stored is None:
         raise HTTPException(404, "Unknown scan")
-    return SCANS[scan_id]
+    return stored
 
 
 @app.get("/scans/{scan_id}/report")
 @app.get("/protection/scans/{scan_id}/report")
 def get_report(scan_id: str):
     p = OUT / f"{scan_id}.html"
-    if not p.exists():
-        raise HTTPException(404, "Report not ready")
-    return FileResponse(p, media_type="text/html")
+    if p.exists():
+        return FileResponse(p, media_type="text/html")
+    html_str = STORAGE.get_protection_report_html(scan_id)
+    if html_str:
+        return HTMLResponse(html_str)
+    raise HTTPException(404, "Report not ready")
 
 
 def _build_graph_payload(assets_list: List[Dict[str, Any]], relationships_list: List[Dict[str, Any]]) -> Dict[str, Any]:
@@ -295,7 +383,7 @@ def _build_graph_payload(assets_list: List[Dict[str, Any]], relationships_list: 
     return {"nodes": nodes, "edges": edges}
 
 
-def _run_inventory_scan_sync(project_path: str) -> Dict[str, Any]:
+def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = None) -> Dict[str, Any]:
     scan_id = uuid.uuid4().hex[:10]
     report = scan_project(project_path)
     all_assets = report.all_assets()
@@ -339,9 +427,9 @@ def _run_inventory_scan_sync(project_path: str) -> Dict[str, Any]:
         counts[asset.asset_type.value] += 1
 
     # Change tracking vs previous scan of the same path
-    norm_path = str(Path(project_path).resolve())
+    norm_path = baseline_key or str(Path(project_path).resolve())
     curr_ids = {a["asset_id"] for a in assets_list}
-    prev_ids = PREV_INVENTORY_BY_PATH.get(norm_path)
+    prev_ids = STORAGE.get_baseline(norm_path)
     if prev_ids is None:
         diff = {"is_baseline": True, "added": len(curr_ids), "removed": 0, "unchanged": 0}
     else:
@@ -351,7 +439,7 @@ def _run_inventory_scan_sync(project_path: str) -> Dict[str, Any]:
             "removed": len(prev_ids - curr_ids),
             "unchanged": len(curr_ids & prev_ids),
         }
-    PREV_INVENTORY_BY_PATH[norm_path] = curr_ids
+    STORAGE.save_baseline(norm_path, curr_ids, datetime.now(timezone.utc).isoformat())
 
     # ARTEMIS & ARGUS Integration hints
     artemis_targets = []
@@ -421,18 +509,36 @@ def _run_inventory_scan_sync(project_path: str) -> Dict[str, Any]:
         json.dump(result, fp, indent=2, ensure_ascii=False)
 
     INVENTORY_SCANS[scan_id] = result
+    STORAGE.save_inventory_scan(scan_id, result)
     return result
 
 
-def _scan_github_repo(repo_url: str) -> Dict[str, Any]:
-    """Download public GitHub repo archive cleanly to temp dir and scan relevant files."""
+def _scan_github_repo(repo_url: str, github_token: Optional[str] = None) -> Dict[str, Any]:
+    """Download public or private GitHub repo archive cleanly to temp dir and scan relevant files."""
     clean = repo_url.strip().rstrip("/").removesuffix(".git")
-    zip_url = f"{clean}/archive/HEAD.zip"
+    token = (github_token or "").strip()
+    headers = {"User-Agent": "ai-security-platform"}
+    if token:
+        # GitHub REST zipball supports private repositories cleanly with Bearer PAT
+        parts = clean.split("github.com/", 1)[1].strip("/").split("/")
+        if len(parts) < 2:
+            raise ValueError("Invalid GitHub repository URL. Expected https://github.com/owner/repo")
+        zip_url = f"https://api.github.com/repos/{parts[0]}/{parts[1]}/zipball"
+        headers["Authorization"] = f"Bearer {token}"
+        headers["Accept"] = "application/vnd.github+json"
+        headers["X-GitHub-Api-Version"] = "2022-11-28"
+    else:
+        zip_url = f"{clean}/archive/HEAD.zip"
+
     skip_markers = ("/tests/", "/unit_tests/", "/integration_tests/", "/__tests__/", "/i18n/", "/locales/", "/docs/", "/images/", "/e2e/", "/node_modules/")
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = Path(tmp) / "repo.zip"
-        with httpx.Client(follow_redirects=True, timeout=60) as client:
-            r = client.get(zip_url)
+        with httpx.Client(follow_redirects=True, timeout=90) as client:
+            r = client.get(zip_url, headers=headers)
+            if r.status_code == 401:
+                raise ValueError("GitHub rejected the access token (401 Unauthorized).")
+            if r.status_code == 404:
+                raise ValueError("Repository not found or private (provide a GitHub PAT with repo read scope).")
             r.raise_for_status()
             zip_path.write_bytes(r.content)
         extract_dir = Path(tmp) / "src"
@@ -442,14 +548,24 @@ def _scan_github_repo(repo_url: str) -> Dict[str, Any]:
                 if member.is_dir():
                     continue
                 low = "/" + member.filename.lower()
-                if any(m in low for m in skip_markers) or member.file_size > 262144:
+                if any(m in low for m in skip_markers):
+                    continue
+                is_data = low.endswith((".csv", ".parquet", ".jsonl"))
+                if member.file_size > 262144:
+                    if is_data:
+                        # Register oversized dataset files without writing multi-MB data blobs
+                        target_stub = (extract_dir / member.filename).resolve()
+                        if str(target_stub).startswith(str(extract_dir.resolve())):
+                            target_stub.parent.mkdir(parents=True, exist_ok=True)
+                            target_stub.touch()
                     continue
                 zf.extract(member, extract_dir)
         zip_path.unlink(missing_ok=True)
         subdirs = [p for p in extract_dir.iterdir() if p.is_dir()]
         target_dir = subdirs[0] if len(subdirs) == 1 else extract_dir
-        res = _run_inventory_scan_sync(str(target_dir))
-        res["project_path"] = repo_url
+        res = _run_inventory_scan_sync(str(target_dir), baseline_key=clean)
+        res["project_path"] = clean
+        STORAGE.save_inventory_scan(res["scan_id"], res)
         return res
 
 
@@ -460,7 +576,7 @@ def create_inventory_scan(req: InventoryScanRequest):
     try:
         target_path = req.project_path.strip()
         if target_path.startswith(("https://github.com/", "http://github.com/")):
-            result = _scan_github_repo(target_path)
+            result = _scan_github_repo(target_path, github_token=req.github_token)
             return {"scan_id": result["scan_id"]}
         if not Path(target_path).exists() and Path("/targets/dify").exists() and "dify" in target_path.lower():
             target_path = "/targets/dify"
@@ -469,16 +585,28 @@ def create_inventory_scan(req: InventoryScanRequest):
         result = _run_inventory_scan_sync(target_path)
         return {"scan_id": result["scan_id"]}
     except Exception as e:
-        raise HTTPException(500, f"Scan failed: {str(e)}")
+        msg = str(e)
+        if req.github_token:
+            msg = msg.replace(req.github_token.strip(), "***")
+        raise HTTPException(500, f"Scan failed: {msg}")
+
+
+@app.get("/inventory/scans")
+@app.get("/discovery/scans")
+def list_inventory_scans():
+    return STORAGE.list_inventory_scans()
 
 
 @app.get("/inventory/scan/{scan_id}")
 @app.get("/inventory/scans/{scan_id}")
 @app.get("/discovery/scan/{scan_id}")
 def get_inventory_scan(scan_id: str):
-    if scan_id not in INVENTORY_SCANS:
+    if scan_id in INVENTORY_SCANS:
+        return INVENTORY_SCANS[scan_id]
+    stored = STORAGE.get_inventory_scan(scan_id)
+    if stored is None:
         raise HTTPException(404, "Unknown inventory scan")
-    return INVENTORY_SCANS[scan_id]
+    return stored
 
 
 # ---- ARGUS Runtime Security Endpoints ----
