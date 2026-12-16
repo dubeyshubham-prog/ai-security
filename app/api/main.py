@@ -512,9 +512,12 @@ def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = No
     # ARTEMIS & ARGUS Integration hints
     artemis_targets = []
     for a in assets_list:
-        if a["type"] == "api" and any(k in a["name"].lower() for k in ("chat", "completion", "workflow", "agent", "v1/")):
+        ep_l = a["name"].lower()
+        if ".well-known" in ep_l or ep_l.endswith(("/ready", "/health", "/ping")):
+            continue
+        if a["type"] == "api" and any(k in ep_l for k in ("chat", "completion", "workflow", "agent", "v1/")):
             artemis_targets.append({
-                "name": f"Dify / {a['name']}",
+                "name": f"Target / {a['name']}",
                 "endpoint": a["name"],
                 "source_file": a["source_file"],
                 "recommended_pack": "attacks/packs/basic.yaml",

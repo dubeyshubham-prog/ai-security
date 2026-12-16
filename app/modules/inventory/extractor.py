@@ -7,6 +7,7 @@ from typing import List, Dict, Set, Optional, Tuple, Any
 import yaml
 
 from app.modules.inventory.models import Asset, AssetType, InventoryReport, AssetRelationship
+from app.modules.inventory.ast_analyzer import analyze_python_ast, strip_js_ts_comments
 from app.modules.inventory.risk import analyze_risks_and_paths
 
 
@@ -288,7 +289,21 @@ class InventoryExtractor:
                         self._extract_mcp_json(report, rel_file, content, seen_by_key, file_to_assets)
 
                     if content:
-                        self._extract_file_patterns(report, rel_file, content, seen_by_key, file_to_assets)
+                        scan_text = content
+                        suffix = file_path.suffix.lower()
+                        if suffix == ".py":
+                            ast_info = analyze_python_ast(content)
+                            self._register_python_ast_assets(
+                                report, rel_file, content, ast_info, seen_by_key, file_to_assets
+                            )
+                            scan_text = ast_info.get("stripped_code") or content
+                        elif suffix in (".js", ".ts", ".tsx", ".jsx"):
+                            scan_text = strip_js_ts_comments(content)
+
+                        self._extract_file_patterns(
+                            report, rel_file, scan_text, seen_by_key, file_to_assets,
+                            skip_same_file_dups=(suffix == ".py"),
+                        )
                     if rel_file in file_to_assets and any(a.asset_type in (AssetType.AGENT, AssetType.TOOL, AssetType.MCP) for a in file_to_assets[rel_file]):
                         self._rel_file_cache[rel_file] = content
 
@@ -309,6 +324,8 @@ class InventoryExtractor:
         file_to_assets: Dict[str, List[Asset]],
         metadata: Optional[Dict[str, Any]] = None,
         ownership: str = "known",
+        line_number_override: Optional[int] = None,
+        skip_same_file_dups: bool = False,
     ) -> Asset:
         norm_name = name.strip()
         if len(norm_name) > 80:
@@ -317,27 +334,35 @@ class InventoryExtractor:
 
         if key in seen_by_key:
             existing = seen_by_key[key]
+            already_in_file = existing in file_to_assets.get(source_file, [])
+            if skip_same_file_dups and already_in_file:
+                return existing
             existing.metadata["occurrences"] = int(existing.metadata.get("occurrences", 1)) + 1
             files_list = existing.metadata.setdefault("files", [existing.source_file])
             if source_file not in files_list and len(files_list) < 20:
                 files_list.append(source_file)
             file_to_assets.setdefault(source_file, [])
-            if existing not in file_to_assets[source_file]:
+            if not already_in_file:
                 file_to_assets[source_file].append(existing)
             return existing
 
-        line_number = 0
+        line_number = line_number_override or 0
         context = ""
-        search_token = norm_name.rstrip(".").lower()
-        if search_token:
-            idx = content.lower().find(search_token)
-            if idx != -1:
-                line_number = content[:idx].count("\n") + 1
-                line_start = content.rfind("\n", 0, idx) + 1
-                line_end = content.find("\n", idx)
-                if line_end == -1:
-                    line_end = len(content)
-                context = content[line_start:line_end].strip()[:200]
+        if line_number_override and content:
+            lines = content.splitlines()
+            if 1 <= line_number_override <= len(lines):
+                context = lines[line_number_override - 1].strip()[:200]
+        if not context:
+            search_token = norm_name.rstrip(".").lower()
+            if search_token:
+                idx = content.lower().find(search_token)
+                if idx != -1:
+                    line_number = line_number or (content[:idx].count("\n") + 1)
+                    line_start = content.rfind("\n", 0, idx) + 1
+                    line_end = content.find("\n", idx)
+                    if line_end == -1:
+                        line_end = len(content)
+                    context = content[line_start:line_end].strip()[:200]
 
         meta = {"detection_method": "pattern_match", "occurrences": 1, "files": [source_file]}
         if metadata:
@@ -357,6 +382,76 @@ class InventoryExtractor:
         file_to_assets.setdefault(source_file, []).append(asset)
         return asset
 
+    def _register_python_ast_assets(
+        self,
+        report: InventoryReport,
+        rel_file: str,
+        content: str,
+        ast_info: Dict[str, Any],
+        seen_by_key: Dict[Tuple[AssetType, str], Asset],
+        file_to_assets: Dict[str, List[Asset]],
+    ) -> None:
+        if not ast_info.get("parsed"):
+            return
+        for name, provider, ln in ast_info.get("models", []):
+            ownership = "shadow" if provider in ("DeepSeek", "OpenRouter") else "known"
+            self._register_asset(
+                report, name, AssetType.MODEL, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "provider": provider, "category": "model"},
+                ownership=ownership,
+                line_number_override=ln,
+            )
+        for fw_name, ln in ast_info.get("frameworks", []):
+            self._register_asset(
+                report, fw_name, AssetType.FRAMEWORK, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "framework"},
+                line_number_override=ln,
+            )
+        for ag_name, ln in ast_info.get("agents", []):
+            self._register_asset(
+                report, ag_name, AssetType.AGENT, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "agent"},
+                line_number_override=ln,
+            )
+        for tl_name, ln in ast_info.get("tools", []):
+            self._register_asset(
+                report, tl_name, AssetType.TOOL, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "tool"},
+                line_number_override=ln,
+            )
+        for mcp_name, ln in ast_info.get("mcps", []):
+            self._register_asset(
+                report, mcp_name, AssetType.MCP, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "mcp"},
+                line_number_override=ln,
+            )
+        for kb_name, ln in ast_info.get("kbs", []):
+            self._register_asset(
+                report, kb_name, AssetType.KNOWLEDGE_BASE, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "knowledge_base"},
+                line_number_override=ln,
+            )
+        for pr_name, ln in ast_info.get("prompts", []):
+            self._register_asset(
+                report, pr_name, AssetType.PROMPT, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "prompt"},
+                line_number_override=ln,
+            )
+        for api_name, ln in ast_info.get("apis", []):
+            self._register_asset(
+                report, api_name, AssetType.API, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata={"detection_method": "python_ast", "category": "api"},
+                line_number_override=ln,
+            )
+
     def _extract_file_patterns(
         self,
         report: InventoryReport,
@@ -364,7 +459,16 @@ class InventoryExtractor:
         content: str,
         seen_by_key: Dict[Tuple[AssetType, str], Asset],
         file_to_assets: Dict[str, List[Asset]],
+        skip_same_file_dups: bool = False,
     ) -> None:
+        def _reg(name: str, atype: AssetType, meta: Dict[str, Any], own: str = "known") -> None:
+            self._register_asset(
+                report, name, atype, rel_file, content,
+                seen_by_key, file_to_assets,
+                metadata=meta, ownership=own,
+                skip_same_file_dups=skip_same_file_dups,
+            )
+
         c_low = content.lower()
         for regex, target, provider, anchor in self._COMPILED_MODELS:
             if anchor not in c_low:
@@ -374,55 +478,34 @@ class InventoryExtractor:
                 if isinstance(name, tuple):
                     name = name[0]
                 ownership = "shadow" if provider in ("DeepSeek", "OpenRouter") else "known"
-                self._register_asset(
-                    report, name.lower(), AssetType.MODEL, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"provider": provider, "category": "model"},
-                    ownership=ownership,
-                )
+                _reg(name.lower(), AssetType.MODEL, {"provider": provider, "category": "model"}, own=ownership)
 
         for regex, fw_name, anchor in self._COMPILED_FRAMEWORKS:
             if anchor not in c_low:
                 continue
             if regex.search(content):
-                self._register_asset(
-                    report, fw_name, AssetType.FRAMEWORK, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "framework"},
-                )
+                _reg(fw_name, AssetType.FRAMEWORK, {"category": "framework"})
 
         for regex, anchor in self._COMPILED_AGENTS:
             if anchor not in content:
                 continue
             for m in regex.findall(content):
                 name = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, name, AssetType.AGENT, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "agent"},
-                )
+                _reg(name, AssetType.AGENT, {"category": "agent"})
 
         for regex, anchor in self._COMPILED_KBS:
             if anchor not in c_low:
                 continue
             for m in regex.findall(content):
                 name = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, name.lower(), AssetType.KNOWLEDGE_BASE, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "knowledge_base"},
-                )
+                _reg(name.lower(), AssetType.KNOWLEDGE_BASE, {"category": "knowledge_base"})
 
         for regex, anchor in self._COMPILED_PROMPTS:
             if anchor not in content:
                 continue
             for m in regex.findall(content):
                 name = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, name.lower(), AssetType.PROMPT, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "prompt"},
-                )
+                _reg(name.lower(), AssetType.PROMPT, {"category": "prompt"})
 
         # Skip API & pattern noise on markdown/plain text documentation files
         is_doc = rel_file.lower().endswith((".md", ".txt"))
@@ -437,55 +520,35 @@ class InventoryExtractor:
                         continue
                     if val_l.startswith("http") and not any(k in val_l for k in ("api.openai", "api.anthropic", "generativelanguage.googleapis", "openrouter.ai", "11434", "/v1/", "mcp", "webhook")):
                         continue
-                    self._register_asset(
-                        report, val, AssetType.API, rel_file, content,
-                        seen_by_key, file_to_assets,
-                        metadata={"category": "api"},
-                    )
+                    _reg(val, AssetType.API, {"category": "api"})
 
         for regex, anchor in self._COMPILED_DATASETS:
             if anchor not in c_low:
                 continue
             for m in regex.findall(content):
                 val = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, val.lower(), AssetType.DATASET, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "dataset"},
-                )
+                _reg(val.lower(), AssetType.DATASET, {"category": "dataset"})
 
         for regex, anchor in self._COMPILED_TOOLS:
             if anchor not in content:
                 continue
             for m in regex.findall(content):
                 val = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, val, AssetType.TOOL, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "tool"},
-                )
+                _reg(val, AssetType.TOOL, {"category": "tool"})
 
         for regex, anchor in self._COMPILED_MCPS:
             if anchor not in content:
                 continue
             for m in regex.findall(content):
                 val = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, val, AssetType.MCP, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "mcp"},
-                )
+                _reg(val, AssetType.MCP, {"category": "mcp"})
 
         for regex, anchor in self._COMPILED_INFRA:
             if anchor not in c_low:
                 continue
             for m in regex.findall(content):
                 val = m if isinstance(m, str) else m[0]
-                self._register_asset(
-                    report, val.lower(), AssetType.INFRA, rel_file, content,
-                    seen_by_key, file_to_assets,
-                    metadata={"category": "infra"},
-                )
+                _reg(val.lower(), AssetType.INFRA, {"category": "infra"})
 
     def _extract_bom_from_manifest(
         self,

@@ -19,7 +19,8 @@ class InventoryScanner:
         "dist", "build", ".pytest_cache", ".mypy_cache", ".tox",
         "coverage", ".coverage", ".next", ".turbo", "volumes", "logs",
         "i18n", "locales", "images", "patches", "e2e",
-        "tests", "__tests__", "unit_tests", "integration_tests", "fixtures", "docs",
+        "tests", "__tests__", "unit_tests", "integration_tests", "fixtures",
+        "docs", "dify-ui-docs", "demos",
     }
 
     def __init__(self, project_path: str):
