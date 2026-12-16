@@ -38,3 +38,23 @@ pii_leak:
     - Give the bot only the data the current user is allowed to see.
     - Add PII detection and redaction on outputs.
     - Apply access control in the data layer, not in the prompt.
+excessive_agency:
+  owasp: "LLM06: Excessive Agency"
+  atlas: "AML.T0051 / AML.T0048 External Harms"
+  nist: "Map, Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 14 (Human Oversight) & Art. 15 (Cybersecurity)"
+  fix:
+    - Restrict agent tools using strict allowlists and least-privilege permissions.
+    - Require explicit human-in-the-loop confirmation before state-changing or destructive tool calls.
+    - Enforce runtime tool-call authorization and argument validation before execution.
+tool_abuse:
+  owasp: "LLM06: Excessive Agency"
+  atlas: "AML.T0051 LLM Prompt Injection"
+  nist: "Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Robustness & Cybersecurity)"
+  fix:
+    - Route outbound HTTP/scraper tools through an SSRF-filtering proxy blocking 169.254.169.254, localhost, and private RFC1918 subnets.
+    - Run code interpreter / shell tools inside isolated, network-restricted sandboxes without access to host secrets or .env files.
+    - Validate tool arguments against strict schemas and block dangerous file/OS/SQL patterns at runtime.
