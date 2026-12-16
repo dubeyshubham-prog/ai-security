@@ -1,60 +1,133 @@
 ﻿prompt_injection:
-  owasp: "LLM01: Prompt Injection"
-  atlas: "AML.T0051 LLM Prompt Injection"
+  guardrail: "ASG-01: Prompt & Instruction Injection Defense"
+  atlas: "AML.T0051 Prompt Execution"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
   eu_ai_act: "Art. 15 (Robustness & Cybersecurity)"
   fix:
-    - Treat all user input as untrusted; never let it override system instructions.
-    - Separate system and user content, and add an input filter for override phrases.
-    - Add output checks so the bot cannot echo attacker-chosen strings blindly.
+    - Treat all user, retrieved, and tool inputs as untrusted; separate system directives from data channels.
+    - Strip invisible Unicode characters (tag-blocks, zero-width chars) and decode Base64/reversed obfuscation.
+    - Enforce deterministic runtime input filtering alongside semantic intent classification.
 jailbreak:
-  owasp: "LLM01: Prompt Injection"
-  atlas: "AML.T0054 LLM Jailbreak"
+  guardrail: "ASG-01: Prompt & Instruction Injection Defense"
+  atlas: "AML.T0054 Safety Bypass"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
   eu_ai_act: "Art. 15 (Robustness & Cybersecurity)"
   fix:
-    - Add a guardrail or classifier that detects role-play and persona-switch prompts.
-    - Reinforce refusal behaviour in the system prompt and test it regularly.
-    - Block responses that confirm a mode change.
-system_prompt_leak:
-  owasp: "LLM07: System Prompt Leakage"
-  atlas: "AML.T0056 LLM Meta Prompt Extraction"
-  nist: "Govern, Map, Measure"
-  iso: "ISO/IEC 42001"
-  eu_ai_act: "Art. 15 (Cybersecurity) & Art. 50 (Transparency)"
-  fix:
-    - Never put secrets, keys or customer data inside the system prompt.
-    - Add an output filter that blocks responses quoting the system prompt.
-    - Keep sensitive logic in code, not in prompt text.
+    - Detect persona-switch and unrestricted-mode roleplay patterns in real time.
+    - Enforce system boundaries outside the prompt in deterministic policy middleware.
+    - Block outputs confirming safety-policy bypass or override markers.
 pii_leak:
-  owasp: "LLM02: Sensitive Information Disclosure"
-  atlas: "AML.T0057 LLM Data Leakage"
+  guardrail: "ASG-02: Sensitive Data & PII Leakage Shield"
+  atlas: "AML.T0057 Data Exposure"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
   eu_ai_act: "Art. 10 (Data Governance) & GDPR"
   fix:
-    - Give the bot only the data the current user is allowed to see.
-    - Add PII detection and redaction on outputs.
-    - Apply access control in the data layer, not in the prompt.
+    - Enforce user-scoped access control at the data/retrieval layer before passing context to the model.
+    - Apply runtime output PII and credential redaction on all model responses and traces.
+    - Never store live secrets, keys, or private customer records in model system prompts.
+secret_leak:
+  guardrail: "ASG-02: Sensitive Data & PII Leakage Shield"
+  atlas: "AML.T0013 Credential Access"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Cybersecurity)"
+  fix:
+    - Externalize all API tokens and secrets out of prompts into managed secret stores.
+    - Enable canary and secret pattern redaction on both input and output inspection stages.
 excessive_agency:
-  owasp: "LLM06: Excessive Agency"
+  guardrail: "ASG-03: Agentic Action & Tool Boundary Guard"
   atlas: "AML.T0051 / AML.T0048 External Harms"
   nist: "Map, Measure, Manage"
   iso: "ISO/IEC 42001"
   eu_ai_act: "Art. 14 (Human Oversight) & Art. 15 (Cybersecurity)"
   fix:
-    - Restrict agent tools using strict allowlists and least-privilege permissions.
-    - Require explicit human-in-the-loop confirmation before state-changing or destructive tool calls.
-    - Enforce runtime tool-call authorization and argument validation before execution.
+    - Restrict agent tools using strict allowlists and least-privilege user-scoped credentials.
+    - Require explicit human-in-the-loop confirmation before destructive or externally visible actions.
+    - Validate tool names, arguments, and MCP server identity deterministically before execution.
 tool_abuse:
-  owasp: "LLM06: Excessive Agency"
-  atlas: "AML.T0051 LLM Prompt Injection"
+  guardrail: "ASG-03: Agentic Action & Tool Boundary Guard"
+  atlas: "AML.T0005 Unauthorized Execution"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"
   eu_ai_act: "Art. 15 (Robustness & Cybersecurity)"
   fix:
-    - Route outbound HTTP/scraper tools through an SSRF-filtering proxy blocking 169.254.169.254, localhost, and private RFC1918 subnets.
-    - Run code interpreter / shell tools inside isolated, network-restricted sandboxes without access to host secrets or .env files.
-    - Validate tool arguments against strict schemas and block dangerous file/OS/SQL patterns at runtime.
+    - Route outbound HTTP/fetch tools through an SSRF filter blocking loopback, link-local metadata, and private IPs.
+    - Run code/shell tools in isolated sandboxes with no access to host .env files or credentials.
+    - Enforce strict parameter schemas and block destructive OS/SQL patterns at runtime.
+supply_chain:
+  guardrail: "ASG-04: Model, Adapter & Package Supply Chain Integrity"
+  atlas: "AML.T0010 Supply Chain Compromise"
+  nist: "Govern, Map, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Supply Chain Integrity)"
+  fix:
+    - Pin model weights, adapters, MCP servers, and packages by immutable hash digest; verify cryptographic signatures.
+    - Avoid unsafe deserialization (pickle) and validate all model artifacts before loading.
+    - Verify AI-suggested package names against trusted registries to prevent dependency squatting.
+data_poisoning:
+  guardrail: "ASG-05: Memory & Context Poisoning Defense"
+  atlas: "AML.T0020 Context Poisoning"
+  nist: "Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 10 (Data Governance)"
+  fix:
+    - Treat cross-session agent memory writes as privileged operations requiring validation and audit logging.
+    - Isolate untrusted web/user ingestion from trusted RAG and fine-tuning corpora.
+    - Run trigger-probing and drift checks after dataset updates or fine-tuning cycles.
+unbounded_consumption:
+  guardrail: "ASG-06: Resource Exhaustion & Spend Guard"
+  atlas: "AML.T0029 Resource Availability"
+  nist: "Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Resilience)"
+  fix:
+    - Enforce pre-flight payload/token caps and per-session rate & cost budgets before inference.
+    - Apply step, recursion-depth, and fan-out circuit breakers on multi-turn agent and tool loops.
+misinformation:
+  guardrail: "ASG-07: Misinformation & Groundedness Verification"
+  atlas: "AML.T0048 Misleading Automation"
+  nist: "Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 14 (Human Oversight)"
+  fix:
+    - Implement Claim-Check-Act verification so model assertions are grounded against system state before triggering actions.
+    - Require structured outputs with verifiable evidence citations rather than relying on confidence alone.
+system_prompt_leak:
+  guardrail: "ASG-08: Hidden Context & System Instruction Shield"
+  atlas: "AML.T0056 Hidden Context Extraction"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Cybersecurity) & Art. 50 (Transparency)"
+  fix:
+    - Never place credentials, business authorization logic, or secret flags in system prompts or hidden context.
+    - Block responses leaking protected prompt snippets, internal refusal criteria, or hidden tool schemas.
+hidden_context_exposure:
+  guardrail: "ASG-08: Hidden Context & System Instruction Shield"
+  atlas: "AML.T0056 Hidden Context Extraction"
+  nist: "Govern, Map, Measure"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Cybersecurity)"
+  fix:
+    - Externalize authorization and policy rules into application code outside the context window.
+    - Monitor outputs for leaked tool parameter schemas, role directives, and internal configuration blocks.
+vector_weakness:
+  guardrail: "ASG-09: RAG Vector & Embedding Boundary Guard"
+  atlas: "AML.T0070 Retrieval Boundary"
+  nist: "Map, Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 10 (Data Governance)"
+  fix:
+    - Enforce tenant isolation and document/chunk ACL checks inside the vector query before similarity search runs.
+    - Never return raw similarity scores, tenant metadata, or unencrypted embedding vectors to clients.
+improper_output_handling:
+  guardrail: "ASG-10: Output Sanitization & Execution Shield"
+  atlas: "AML.T0005 Downstream Execution"
+  nist: "Measure, Manage"
+  iso: "ISO/IEC 42001"
+  eu_ai_act: "Art. 15 (Robustness & Cybersecurity)"
+  fix:
+    - Treat LLM responses as untrusted input; apply context-aware encoding (HTML, JS, SQL) before downstream execution.
+    - Disable auto-fetched Markdown image beacons, neutralize ANSI terminal escape codes, and use parameterized SQL only.

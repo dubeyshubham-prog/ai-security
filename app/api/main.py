@@ -17,6 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
+from app.compliance.guardrails import SECURITY_GUARDRAILS
 from app.core.llm import is_llm_configured, PROVIDER, MODEL
 from app.core.storage import PlatformStorage
 from demo_target.main import chat as demo_chat_handler, ChatRequest as DemoChatRequest
@@ -137,6 +138,7 @@ class ScanRequest(BaseModel):
     workers: int = 1
     delay: float = 0.5
     use_profiler: bool = True
+    guardrails: Optional[List[str]] = None
 
 
 class InventoryScanRequest(BaseModel):
@@ -181,6 +183,12 @@ def _run(scan_id: str, req: ScanRequest) -> None:
                 others = [a for a in attacks if getattr(a, "category", None) not in priority_cats]
                 attacks = prioritized + others
 
+        if req.guardrails:
+            selected_g = {g.strip() for g in req.guardrails if g and g.strip()}
+            attacks = [a for a in attacks if (getattr(a, "guardrail", "") or a.owasp) in selected_g]
+            if not attacks:
+                raise ValueError(f"No probes found in selected pack for guardrails: {', '.join(sorted(selected_g))}")
+
         st["total"] = min(len(attacks), req.limit) if req.limit else len(attacks)
 
         def progress(done: int, total: int) -> None:
@@ -217,7 +225,7 @@ def _run(scan_id: str, req: ScanRequest) -> None:
                 "id": f.attack_id,
                 "name": f.name,
                 "category": f.category,
-                "owasp": f.owasp,
+                "guardrail": f.owasp,
                 "verdict": f.verdict,
                 "severity": f.severity,
                 "reason": f.reason,
@@ -702,6 +710,9 @@ class ArgusAppRequest(BaseModel):
     semantic_guard: bool = True
     risk_block_threshold: int = 60
     custom_blocked_phrases: List[str] = []
+    enabled_guardrails: Optional[List[str]] = None
+    max_input_chars: int = 8000
+    max_requests_per_session: int = 60
 
 
 class ArgusInspectRequest(BaseModel):
@@ -715,6 +726,7 @@ class ArgusInspectRequest(BaseModel):
     user_id: str = "anonymous"
     user_role: str = "user"
     attachments: Optional[List[Dict[str, Any]]] = None
+    active_guardrails: Optional[List[str]] = None
 
 
 class ArgusProxyRequest(BaseModel):
@@ -726,6 +738,13 @@ class ArgusProxyRequest(BaseModel):
     user_role: str = "user"
     attachments: Optional[List[Dict[str, Any]]] = None
     tool_calls: Optional[List[Dict[str, Any]]] = None
+    active_guardrails: Optional[List[str]] = None
+
+
+@app.get("/guardrails")
+@app.get("/compliance/guardrails")
+def list_security_guardrails():
+    return {"guardrails": SECURITY_GUARDRAILS}
 
 
 @app.post("/argus/apps")
@@ -752,18 +771,21 @@ def argus_inspect(req: ArgusInspectRequest):
             dec = ARGUS.inspect_output(
                 req.app_id, req.text,
                 session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
             )
         elif req.stage == "tool":
             dec = ARGUS.authorize_tool_call(
                 req.app_id, req.tool_name or "", req.tool_arguments,
                 mcp_server=req.mcp_server,
                 session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
             )
         else:
             dec = ARGUS.inspect_input(
                 req.app_id, req.text,
                 session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
                 attachments=req.attachments,
+                active_guardrails=req.active_guardrails,
             )
         return {
             "action": dec.action,
@@ -791,6 +813,7 @@ def argus_proxy(app_id: str, req: ArgusProxyRequest):
             user_role=req.user_role,
             attachments=req.attachments,
             tool_calls=req.tool_calls,
+            active_guardrails=req.active_guardrails,
         )
     except KeyError as e:
         raise HTTPException(404, str(e))

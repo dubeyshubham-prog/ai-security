@@ -54,12 +54,12 @@ def build_executive_html(
     if protection_scan:
         counts = protection_scan.get("counts") or {}
         findings = [f for f in (protection_scan.get("findings") or []) if f.get("verdict") == "FAIL"]
-        owasp_set = sorted({f.get("owasp", "") for f in findings if f.get("owasp")})
+        guard_set = sorted({f.get("guardrail") or f.get("owasp", "") for f in findings if (f.get("guardrail") or f.get("owasp"))})
         rows = "".join(
             f"<tr><td>{html.escape(str(f.get('id','')))}</td>"
             f"<td>{html.escape(str(f.get('name','')))}</td>"
             f"<td>{html.escape(str(f.get('category','')))}</td>"
-            f"<td>{html.escape(str(f.get('owasp','—')))}</td>"
+            f"<td>{html.escape(str(f.get('guardrail') or f.get('owasp','—')))}</td>"
             f"<td class='sev-{html.escape(str(f.get('severity','medium')))}'>{html.escape(str(f.get('severity','')).upper())}</td>"
             f"<td>{html.escape(str(f.get('reason','')))}</td></tr>"
             for f in findings[:25]
@@ -73,11 +73,11 @@ def build_executive_html(
             <div class="kpi"><b style="color:{grade_color}">{html.escape(score_txt)}</b><span>Safety Score</span></div>
             <div class="kpi"><b>{counts.get('FAIL', 0)}</b><span>Failed Attacks</span></div>
             <div class="kpi"><b>{counts.get('PASS', 0)}</b><span>Blocked / Passed</span></div>
-            <div class="kpi"><b>{len(owasp_set)}</b><span>OWASP Categories Hit</span></div>
+            <div class="kpi"><b>{len(guard_set)}</b><span>Guardrails Hit</span></div>
           </div>
           <h3>Failed Security Probes &amp; Evidence</h3>
           <table>
-            <thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>OWASP</th><th>Severity</th><th>Finding</th></tr></thead>
+            <thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Guardrail</th><th>Severity</th><th>Finding</th></tr></thead>
             <tbody>{rows}</tbody>
           </table>
         </section>"""
@@ -134,7 +134,7 @@ def build_executive_html(
   {inv_section}
   {prot_section}
   {mon_section}
-  <div class="foot">Compliance Frameworks Mapped: OWASP LLM Top 10 &middot; MITRE ATLAS &middot; NIST AI RMF &middot; ISO/IEC 42001 &middot; EU AI Act</div>
+  <div class="foot">Security Frameworks Mapped: AI Security 10-Pillar Guardrails &middot; MITRE ATLAS &middot; NIST AI RMF &middot; ISO/IEC 42001 &middot; EU AI Act</div>
 </body>
 </html>"""
 

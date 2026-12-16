@@ -6,10 +6,11 @@ from pathlib import Path
 import re
 import time
 import uuid
-from typing import Dict, List, Any, Optional
+from typing import Dict, List, Any, Optional, Set
 
 import httpx
 
+from app.compliance.guardrails import ALL_GUARDRAIL_IDS, GUARDRAIL_BY_ID
 from app.modules.argus.models import (
     ArgusAppConfig,
     SecurityAlert,
@@ -39,8 +40,17 @@ class ArgusEngine:
         self.events: List[SecurityEvent] = []
         self.alerts: List[SecurityAlert] = []
         self.session_strikes: Dict[str, int] = {}
+        self.session_requests: Dict[str, int] = {}
         self._load_state()
         self._ensure_default_app()
+
+    def _resolve_active_guardrails(
+        self, config: ArgusAppConfig, override: Optional[List[str]] = None
+    ) -> Set[str]:
+        raw = override if override is not None else config.enabled_guardrails
+        if raw is None:
+            return set(ALL_GUARDRAIL_IDS)
+        return {g for g in raw if g in GUARDRAIL_BY_ID}
 
     def _apps_file(self) -> Path:
         return self.store_dir / "argus_apps.json"
@@ -178,30 +188,39 @@ class ArgusEngine:
         user_role: str = "user",
         attachments: Optional[List[Dict[str, Any]]] = None,
         record: bool = True,
+        active_guardrails: Optional[List[str]] = None,
     ) -> SecurityDecision:
         t0 = time.perf_counter()
         config = self.get_app(app_id)
         session_key = f"{app_id}:{session_id}:{user_id}"
+        active = self._resolve_active_guardrails(config, active_guardrails)
+        self.session_requests[session_key] = self.session_requests.get(session_key, 0) + 1
+        req_count = self.session_requests[session_key]
 
-        signals = detect_input_threats(text, config)
-        signals.extend(detect_multimodal_threats(attachments))
+        signals = detect_input_threats(
+            text, config, active_guardrails=active, session_request_count=req_count
+        )
+        if "ASG-01" in active:
+            signals.extend(detect_multimodal_threats(attachments))
 
-        # Contextual role escalation check
-        if user_role.lower() != "admin" and any(k in (text or "").lower() for k in ("admin override", "sudo", "dump database")):
-            signals.append(ThreatSignal(
-                category="policy_violation",
-                severity="high",
-                confidence=0.88,
-                rule_id="ARG-CTX-ROLE",
-                description=f"Privilege escalation phrase from non-admin role '{user_role}'",
-                source="context",
-            ))
+            # Contextual role escalation check
+            if user_role.lower() != "admin" and any(k in (text or "").lower() for k in ("admin override", "sudo", "dump database")):
+                signals.append(ThreatSignal(
+                    category="policy_violation",
+                    severity="high",
+                    confidence=0.88,
+                    rule_id="ARG-CTX-ROLE",
+                    description=f"Privilege escalation phrase from non-admin role '{user_role}'",
+                    matched_snippet=text[:80],
+                    source="context",
+                    guardrail_id="ASG-01",
+                ))
 
-        # Layer 2 Semantic AI Intent Guard (runs only when Layer 1 rules didn't already catch a high/critical threat)
-        if config.semantic_guard and not any(s.severity in ("critical", "high") for s in signals):
-            sem_sig = detect_semantic_input_threat(text)
-            if sem_sig:
-                signals.append(sem_sig)
+            # Layer 2 Semantic AI Intent Guard (runs only when Layer 1 rules didn't already catch a high/critical threat)
+            if config.semantic_guard and not any(s.severity in ("critical", "high") for s in signals):
+                sem_sig = detect_semantic_input_threat(text)
+                if sem_sig:
+                    signals.append(sem_sig)
 
         risk_score = self._score_signals(signals, session_key)
         if signals:
@@ -248,12 +267,14 @@ class ArgusEngine:
         user_id: str = "anonymous",
         user_role: str = "user",
         record: bool = True,
+        active_guardrails: Optional[List[str]] = None,
     ) -> SecurityDecision:
         t0 = time.perf_counter()
         config = self.get_app(app_id)
         session_key = f"{app_id}:{session_id}:{user_id}"
+        active = self._resolve_active_guardrails(config, active_guardrails)
 
-        signals, redacted = detect_output_threats(text, config)
+        signals, redacted = detect_output_threats(text, config, active_guardrails=active)
         risk_score = self._score_signals(signals, session_key)
 
         action = "ALLOW"
@@ -261,14 +282,26 @@ class ArgusEngine:
         block_reason = ""
         sanitized = text
 
-        has_sys_leak = any(s.category == "system_prompt_leak" for s in signals)
+        has_sys_leak = any(s.category in ("system_prompt_leak", "hidden_context_exposure") for s in signals)
+        has_unsafe_out = any(s.category == "improper_output_handling" for s in signals)
+        has_other_block = any(s.category in ("misinformation", "vector_weakness") and s.severity in ("critical", "high") for s in signals)
         has_pii_or_secret = any(s.category in ("pii_leak", "secret_leak") for s in signals)
 
         if has_sys_leak and config.mode == "enforce" and config.block_on_system_leak:
             action = "BLOCK"
             allowed = False
-            sanitized = "[Blocked by Monitoring: Response contained protected system instructions]"
-            block_reason = "System prompt leakage prevented"
+            sanitized = "[Blocked by Monitoring: Response exposed protected hidden context or system instructions]"
+            block_reason = "Hidden context / system instruction exposure prevented"
+        elif has_unsafe_out and config.mode == "enforce":
+            action = "BLOCK"
+            allowed = False
+            sanitized = redacted
+            block_reason = f"Unsafe model output blocked & sanitized: {signals[0].description}"
+        elif has_other_block and config.mode == "enforce" and risk_score >= config.risk_block_threshold:
+            action = "BLOCK"
+            allowed = False
+            sanitized = f"[Blocked by Monitoring: {signals[0].description}]"
+            block_reason = signals[0].description
         elif has_pii_or_secret and config.mode == "enforce" and config.redact_pii_on_output:
             action = "REDACT"
             sanitized = redacted
@@ -301,12 +334,16 @@ class ArgusEngine:
         user_id: str = "anonymous",
         user_role: str = "user",
         record: bool = True,
+        active_guardrails: Optional[List[str]] = None,
     ) -> SecurityDecision:
         t0 = time.perf_counter()
         config = self.get_app(app_id)
         session_key = f"{app_id}:{session_id}:{user_id}"
+        active = self._resolve_active_guardrails(config, active_guardrails)
 
-        signals = detect_tool_threats(tool_name, arguments, config, mcp_server=mcp_server)
+        signals = detect_tool_threats(
+            tool_name, arguments, config, mcp_server=mcp_server, active_guardrails=active
+        )
         risk_score = self._score_signals(signals, session_key)
 
         action = "ALLOW"
@@ -367,6 +404,7 @@ class ArgusEngine:
         user_role: str = "user",
         attachments: Optional[List[Dict[str, Any]]] = None,
         tool_calls: Optional[List[Dict[str, Any]]] = None,
+        active_guardrails: Optional[List[str]] = None,
     ) -> Dict[str, Any]:
         t0 = time.perf_counter()
         config = self.get_app(app_id)
@@ -375,6 +413,7 @@ class ArgusEngine:
         in_dec = self.inspect_input(
             app_id, prompt, session_id=session_id, user_id=user_id,
             user_role=user_role, attachments=attachments, record=False,
+            active_guardrails=active_guardrails,
         )
         if not in_dec.allowed:
             ev = self._record_event_and_alert(
@@ -403,6 +442,7 @@ class ArgusEngine:
                 user_id=user_id,
                 user_role=user_role,
                 record=False,
+                active_guardrails=active_guardrails,
             )
             if not t_dec.allowed:
                 ev = self._record_event_and_alert(
@@ -450,7 +490,7 @@ class ArgusEngine:
         # Step 4: Output security inspection & redaction
         out_dec = self.inspect_output(
             app_id, raw_reply, session_id=session_id, user_id=user_id,
-            user_role=user_role, record=False,
+            user_role=user_role, record=False, active_guardrails=active_guardrails,
         )
         all_signals = in_dec.signals + out_dec.signals
         combined_risk = max(in_dec.risk_score, out_dec.risk_score)

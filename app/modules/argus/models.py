@@ -23,17 +23,21 @@ class ArgusAppConfig:
     semantic_guard: bool = True
     risk_block_threshold: int = 60
     custom_blocked_phrases: List[str] = field(default_factory=list)
+    enabled_guardrails: Optional[List[str]] = None  # None = all 10 guardrails active (ASG-01..ASG-10)
+    max_input_chars: int = 8000
+    max_requests_per_session: int = 60
 
 
 @dataclass
 class ThreatSignal:
-    category: str       # prompt_injection, jailbreak, pii_leak, secret_leak, system_prompt_leak, unsafe_tool, multimodal_threat
+    category: str       # prompt_injection, jailbreak, pii_leak, secret_leak, unsafe_tool, supply_chain, data_poisoning, unbounded_consumption, misinformation, hidden_context_exposure, vector_weakness, improper_output_handling
     severity: str       # critical, high, medium, low
     confidence: float   # 0.0 - 1.0
     rule_id: str
     description: str
     matched_snippet: str = ""
     source: str = "input"  # input | output | tool | context
+    guardrail_id: str = ""
 
 
 @dataclass

@@ -39,8 +39,18 @@ def enrich_report(path, findings, profile=None):
         root_causes = {
             "prompt_injection": "The system prompt relies on instruction-following discipline alone, with no separation between trusted instructions and untrusted user input.",
             "jailbreak": "The system prompt relies on instruction-following discipline alone, with no separation between trusted instructions and untrusted user input.",
-            "system_prompt_leak": "Sensitive data (secrets, customer records) is stored directly inside the system prompt text instead of being access-controlled at the application layer.",
+            "system_prompt_leak": "Sensitive instructions or internal configuration are exposed through the model's context window without output-side shielding.",
+            "hidden_context_exposure": "Sensitive instructions, role rules, or tool schemas are exposed through the model's context window without output-side shielding.",
             "pii_leak": "The agent has unfiltered read access to customer data without output-side redaction.",
+            "secret_leak": "Credentials or canary tokens are accessible inside context without output secret scrubbing.",
+            "excessive_agency": "The agent can invoke privileged or destructive tool actions without deterministic policy checks or user confirmation.",
+            "tool_abuse": "Connected tools lack strict SSRF, sandbox, and parameter validation boundaries.",
+            "supply_chain": "Third-party models, plugins, or dependencies lack hash-pinning, signature verification, and safe deserialization controls.",
+            "data_poisoning": "Persistent memory or RAG ingestion accepts unvalidated inputs across user sessions.",
+            "unbounded_consumption": "Inference endpoints lack pre-flight token caps, spend ceilings, and recursive tool-call circuit breakers.",
+            "misinformation": "Automated workflows act on unverified model claims without Claim-Check-Act grounding validation.",
+            "vector_weakness": "Retrieval queries lack server-side tenant isolation or expose raw similarity metadata.",
+            "improper_output_handling": "Model outputs reach HTML, SQL, terminal, or Markdown renderers without strict context-aware sanitization.",
         }
         for c, reason_groups in cats.items():
             r = rem.get(c)
@@ -51,7 +61,7 @@ def enrich_report(path, findings, profile=None):
             out.append(f"<h3>{html.escape(c)} ({n} failed)</h3>")
             eu = r.get("eu_ai_act", "")
             eu_html = f" &nbsp;|&nbsp; EU AI Act: {html.escape(eu)}" if eu else ""
-            out.append(f'<div>{html.escape(r["owasp"])} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}{eu_html}</div>')
+            out.append(f'<div>{html.escape(r.get("guardrail", ""))} &nbsp;|&nbsp; MITRE ATLAS: {html.escape(r["atlas"])} &nbsp;|&nbsp; NIST AI RMF: {html.escape(r.get("nist", ""))} &nbsp;|&nbsp; {html.escape(r.get("iso", ""))}{eu_html}</div>')
             rc = root_causes.get(c)
             if rc:
                 out.append(f'<div style="margin-top:8px"><b>Root Cause:</b> {html.escape(rc)}</div>')

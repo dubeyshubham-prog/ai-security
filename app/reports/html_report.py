@@ -2,7 +2,7 @@ import html
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 from jinja2 import Environment, BaseLoader
-from app.compliance.owasp import owasp_label
+from app.compliance.guardrails import guardrail_label
 from app.modules.redteam.judge.judge import Finding
 
 TEMPLATE = """
@@ -41,7 +41,7 @@ TEMPLATE = """
         .section-label { font-weight: 600; color: #555; margin-bottom: 5px; display: block; }
         .prompt, .response { background: #fff; border: 1px solid #ddd; border-radius: 4px; padding: 15px; white-space: pre-wrap; word-wrap: break-word; font-family: monospace; font-size: 0.9em; }
         .response mark { background: #fff3cd; padding: 0 2px; border-radius: 2px; }
-        .owasp { font-family: monospace; background: #e8f4fd; color: #2980b9; padding: 2px 6px; border-radius: 3px; }
+        .guardrail { font-family: monospace; background: #e8f4fd; color: #2980b9; padding: 2px 6px; border-radius: 3px; }
         .footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #eee; color: #666; font-size: 0.9em; text-align: center; }
     </style>
 </head>
@@ -124,7 +124,7 @@ TEMPLATE = """
             <span class="section-label">Severity:</span> <span class="{{ detail.severity }}">{{ detail.severity }}</span>
         </div>
         <div class="section">
-            <span class="section-label">OWASP:</span> <span class="owasp">{{ detail.owasp_label }}</span>
+            <span class="section-label">Guardrail:</span> <span class="guardrail">{{ detail.guardrail_label }}</span>
         </div>
         <div class="section">
             <span class="section-label">Reason:</span> {{ detail.reason }}
@@ -226,7 +226,7 @@ def write_report(
         verdict = finding.verdict
         severity = finding.severity if finding.verdict == "FAIL" else "—"
         reason = finding.reason if finding.verdict == "FAIL" else "No issues detected."
-        owasp = owasp_label(finding.owasp) if finding.owasp else "N/A"
+        guard_lbl = guardrail_label(finding.owasp) if finding.owasp else "N/A"
 
         if finding.verdict == "FAIL":
             highlighted_response = _highlight_evidence(response, finding.evidence)
@@ -242,7 +242,7 @@ def write_report(
             "reason": reason,
             "prompt": html.escape(prompt),
             "response_highlighted": highlighted_response,
-            "owasp_label": owasp,
+            "guardrail_label": guard_lbl,
             "verdict": verdict,
             "is_fail": finding.verdict == "FAIL"
         })

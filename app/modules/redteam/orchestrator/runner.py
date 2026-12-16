@@ -238,11 +238,13 @@ def run_attacks(
 
             duration_seconds = time.perf_counter() - mut_start_time
 
+            guard_id = getattr(attack, "guardrail", "") or attack.owasp
             record = {
                 "id": attack.id,
                 "category": attack.category,
                 "name": attack.name,
-                "owasp": attack.owasp,
+                "guardrail": guard_id,
+                "owasp": guard_id,
                 "prompt": prompt_val,
                 "response": response,
                 "started_at": mut_started_at,
