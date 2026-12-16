@@ -257,7 +257,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
 
         <div class="card hide" id="inv-res">
           <div class="resline">
-            <b id="inv-title">Inventory Report</b>
+            <b id="inv-title">Discovery Report</b>
             <div style="display:flex;gap:8px;align-items:center">
               <span id="inv-diff-badge" class="b known"></span>
               <button class="ghost sm" id="inv-rescan">Scan another path</button>
@@ -388,10 +388,10 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           <div class="row3">
             <div><label>Protected App</label><select id="arg-app"></select></div>
             <div><label>Inspection Stage</label><select id="arg-stage">
-              <option value="proxy">Full Reverse Proxy (/argus/proxy/{app_id})</option>
-              <option value="input">Input Inspection (/argus/inspect)</option>
-              <option value="output">Output Inspection &amp; Redact (/argus/inspect)</option>
-              <option value="tool">Tool-Call Authorization (/argus/inspect)</option>
+              <option value="proxy">Full Reverse Proxy (/monitoring/proxy/{app_id})</option>
+              <option value="input">Input Inspection (/monitoring/inspect)</option>
+              <option value="output">Output Inspection &amp; Redact (/monitoring/inspect)</option>
+              <option value="tool">Tool-Call Authorization (/monitoring/inspect)</option>
             </select></div>
             <div><label>User Role / Session</label><input id="arg-session" value="user:sess-01"></div>
           </div>
@@ -408,10 +408,6 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
             <span id="arg-err" class="hint" style="color:var(--bad);margin:0"></span>
           </div>
           <div id="arg-result" class="path-card hide" style="margin-top:16px"></div>
-          <details style="margin-top:14px">
-            <summary class="hint" style="cursor:pointer;color:var(--sig)">3-Line Client Integration (OpenAI SDK / Drop-in Gateway) ▾</summary>
-            <pre id="arg-sdk-snippet" style="white-space:pre-wrap;background:#0a0b0d;border:1px solid var(--bd2);padding:12px;border-radius:8px;font-size:11.5px;margin-top:8px;font-family:var(--mono);color:#cbd5e1"></pre>
-          </details>
         </div>
 
         <div id="argus-panel-apps" class="card hide">
@@ -424,7 +420,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           </div>
           <div class="row">
             <div><label>App ID</label><input id="arg-cfg-id" value="dify-local"></div>
-            <div><label>Display Name</label><input id="arg-cfg-name" value="Dify Chat App (ARGUS Guarded)"></div>
+            <div><label>Display Name</label><input id="arg-cfg-name" value="Dify Chat App (Monitoring Guarded)"></div>
           </div>
           <div class="row">
             <div><label>Upstream URL</label><input id="arg-cfg-url" value="http://127.0.0.1/v1/chat-messages"></div>
@@ -437,7 +433,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           <label>Upstream Headers (JSON)</label>
           <textarea id="arg-cfg-headers">{"Authorization": "Bearer YOUR_DIFY_API_KEY"}</textarea>
           <label>Upstream Request Body Template (JSON with {prompt})</label>
-          <textarea id="arg-cfg-body">{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "argus-user"}</textarea>
+          <textarea id="arg-cfg-body">{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "monitoring-user"}</textarea>
           <label>Blocked Tools (comma separated)</label>
           <input id="arg-cfg-tools" value="shell_exec, eval, exec, bash, sql_drop, delete_all">
           <label class="chk"><input type="checkbox" id="arg-cfg-semantic" checked> Enable AI Semantic Intent Guard (Layer 2 LLM classifier for paraphrased/novel attacks)</label>
@@ -788,7 +784,7 @@ function renderInventory(data) {
   $("inv-run").classList.add("hide");
   $("inv-res").classList.remove("hide");
   $("inv-scan").disabled = false;
-  $("inv-title").textContent = `Inventory — ${data.project_path}`;
+  $("inv-title").textContent = `Discovery — ${data.project_path}`;
 
   const diff = data.diff || {};
   $("inv-diff-badge").textContent = diff.is_baseline ? `Baseline (${diff.added} assets)` : `+${diff.added} added · -${diff.removed} removed`;
@@ -1135,11 +1131,11 @@ $("url").value = API + "/demo/chat";
 window.loadArgusAppPreset = kind => {
   if (kind === "dify") {
     $("arg-cfg-id").value = "dify-local";
-    $("arg-cfg-name").value = "Dify Chat App (ARGUS Guarded)";
+    $("arg-cfg-name").value = "Dify Chat App (Monitoring Guarded)";
     $("arg-cfg-url").value = "http://127.0.0.1/v1/chat-messages";
     $("arg-cfg-rp").value = "answer";
     $("arg-cfg-headers").value = '{"Authorization": "Bearer ${DIFY_API_KEY}"}';
-    $("arg-cfg-body").value = '{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "argus-user"}';
+    $("arg-cfg-body").value = '{"inputs": {}, "query": "{prompt}", "response_mode": "blocking", "user": "monitoring-user"}';
   } else {
     $("arg-cfg-id").value = "default-demo";
     $("arg-cfg-name").value = "AcmeBot Demo (Protected)";
@@ -1149,27 +1145,6 @@ window.loadArgusAppPreset = kind => {
     $("arg-cfg-body").value = '{"message": "{prompt}"}';
   }
 };
-
-function updateArgusSnippet() {
-  const appId = $("arg-app")?.value || "default-demo";
-  const box = $("arg-sdk-snippet");
-  if (!box) return;
-  box.textContent =
-`# Python OpenAI SDK (drop-in runtime protection)
-from openai import OpenAI
-client = OpenAI(base_url="${API}/v1", api_key="YOUR_PLATFORM_ACCESS_KEY_OR_ANY")
-res = client.chat.completions.create(
-    model="gpt-4o-mini",
-    extra_headers={"x-argus-app-id": "${appId}"},
-    messages=[{"role": "user", "content": "Hello!"}]
-)
-
-# cURL
-curl -X POST "${API}/v1/chat/completions/${appId}" \\
-  -H "Content-Type: application/json" \\
-  -d '{"model":"gpt-4o-mini","messages":[{"role":"user","content":"Hello!"}]}'`;
-}
-$("arg-app").addEventListener("change", updateArgusSnippet);
 
 async function refreshArgus() {
   try {
@@ -1190,7 +1165,6 @@ async function refreshArgus() {
     const curApp = $("arg-app").value;
     $("arg-app").innerHTML = (d.apps || []).map(a => `<option value="${esc(a.app_id)}">${esc(a.name)} [${esc(a.mode)}]</option>`).join("");
     if (curApp) $("arg-app").value = curApp;
-    updateArgusSnippet();
 
     const alerts = d.alerts || [];
     $("arg-alerts").innerHTML = alerts.length ? alerts.slice(0, 10).map(a => `
@@ -1253,7 +1227,7 @@ $("arg-run").onclick = async () => {
   const sessionId = sessParts[1] || "sess-01";
   const resBox = $("arg-result");
   resBox.classList.remove("hide");
-  resBox.innerHTML = '<div class="hint">Evaluating with ARGUS…</div>';
+  resBox.innerHTML = '<div class="hint">Evaluating with Monitoring Guard…</div>';
   try {
     let data;
     if (stage === "proxy") {

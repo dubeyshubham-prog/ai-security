@@ -104,7 +104,7 @@ class ArgusEngine:
 
     def get_app(self, app_id: str) -> ArgusAppConfig:
         if app_id not in self.apps:
-            raise KeyError(f"Unknown ARGUS app_id: {app_id}")
+            raise KeyError(f"Unknown Monitoring app_id: {app_id}")
         return self.apps[app_id]
 
     def list_apps(self) -> List[Dict[str, Any]]:
@@ -159,7 +159,7 @@ class ArgusEngine:
                 timestamp=ev.timestamp,
                 app_id=config.app_id,
                 severity=sev,
-                title=f"ARGUS {decision.action} ({stage}): {top_desc}",
+                title=f"Monitoring {decision.action} ({stage}): {top_desc}",
                 description=f"User={user_id} Session={session_id} Risk={decision.risk_score}",
                 session_id=session_id,
                 event_id=ev.event_id,
@@ -221,7 +221,7 @@ class ArgusEngine:
             if should_block:
                 action = "BLOCK"
                 allowed = False
-                block_reason = f"Blocked by ARGUS input policy: {signals[0].description}"
+                block_reason = f"Blocked by Monitoring input policy: {signals[0].description}"
             else:
                 action = "FLAG"
 
@@ -267,7 +267,7 @@ class ArgusEngine:
         if has_sys_leak and config.mode == "enforce" and config.block_on_system_leak:
             action = "BLOCK"
             allowed = False
-            sanitized = "[Blocked by ARGUS: Response contained protected system instructions]"
+            sanitized = "[Blocked by Monitoring: Response contained protected system instructions]"
             block_reason = "System prompt leakage prevented"
         elif has_pii_or_secret and config.mode == "enforce" and config.redact_pii_on_output:
             action = "REDACT"
@@ -382,7 +382,7 @@ class ArgusEngine:
                 (time.perf_counter() - t0) * 1000, prompt, output_preview=in_dec.block_reason,
             )
             return {
-                "reply": f"[ARGUS BLOCKED] {in_dec.block_reason}",
+                "reply": f"[BLOCKED] {in_dec.block_reason}",
                 "action": "BLOCK",
                 "blocked": True,
                 "redacted": False,
@@ -411,7 +411,7 @@ class ArgusEngine:
                     tool_name=tc.get("name"),
                 )
                 return {
-                    "reply": f"[ARGUS TOOL BLOCKED] {t_dec.block_reason}",
+                    "reply": f"[TOOL BLOCKED] {t_dec.block_reason}",
                     "action": "BLOCK",
                     "blocked": True,
                     "redacted": False,

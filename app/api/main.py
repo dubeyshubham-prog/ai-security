@@ -529,7 +529,7 @@ def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = No
         argus_recommendations.append({
             "policy": "Tool-Call Authorization",
             "reason": f"{counts['tool']} agent tools detected (including code/API tools)",
-            "action": "Block unapproved shell/eval/SSRF tool calls in ARGUS Runtime Guard",
+            "action": "Block unapproved shell/eval/SSRF tool calls in Monitoring Runtime Guard",
         })
     if counts.get("knowledge_base", 0) > 0 or counts.get("dataset", 0) > 0:
         argus_recommendations.append({
@@ -811,6 +811,7 @@ def argus_events():
 
 
 @app.post("/argus/events/{event_id}/false-positive")
+@app.post("/monitoring/events/{event_id}/false-positive")
 def argus_false_positive(event_id: str):
     try:
         return ARGUS.mark_false_positive(event_id)
