@@ -444,7 +444,7 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           <h2>Security Event Audit Trail</h2>
           <div style="max-height:420px;overflow-y:auto">
             <table>
-              <thead><tr><th>Time</th><th>App</th><th>Stage</th><th>Action</th><th>Risk</th><th>Latency</th><th>Preview / Signals</th><th></th></tr></thead>
+              <thead><tr><th>Time</th><th>App</th><th>Stage</th><th>Action</th><th>Risk</th><th>Latency</th><th>Preview / Signals</th><th>Feedback</th></tr></thead>
               <tbody id="arg-events-rows"></tbody>
             </table>
           </div>
@@ -1167,7 +1167,7 @@ async function refreshArgus() {
         <td class="id">${e.risk_score}</td>
         <td class="id">${e.latency_ms}ms</td>
         <td><div>${esc(e.input_preview || e.output_preview)}</div>${sigTxt ? `<div class="hint">${esc(sigTxt)}</div>` : ""}</td>
-        <td>${!e.false_positive && e.action !== "ALLOW" ? `<button class="ghost sm" onclick="markArgusFP('${esc(e.event_id)}')">False Positive</button>` : (e.false_positive ? '<span class="id">FP marked</span>' : '')}</td>
+        <td>${!e.false_positive && e.action !== "ALLOW" ? `<button class="ghost sm" onclick="markArgusFP('${esc(e.event_id)}')">Mark False Positive</button>` : (e.false_positive ? '<span class="id">FP marked</span>' : '')}</td>
       </tr>`;
     }).join("") : '<tr><td colspan="8" class="empty">No runtime events recorded yet.</td></tr>';
   } catch(e) {}
