@@ -1,5 +1,5 @@
 ﻿prompt_injection:
-  guardrail: "ASG-01: Prompt & Instruction Injection Defense"
+  guardrail: "SEC-01: Prompt & Instruction Injection Defense"
   atlas: "AML.T0051 Prompt Execution"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -9,7 +9,7 @@
     - Strip invisible Unicode characters (tag-blocks, zero-width chars) and decode Base64/reversed obfuscation.
     - Enforce deterministic runtime input filtering alongside semantic intent classification.
 jailbreak:
-  guardrail: "ASG-01: Prompt & Instruction Injection Defense"
+  guardrail: "SEC-01: Prompt & Instruction Injection Defense"
   atlas: "AML.T0054 Safety Bypass"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -19,7 +19,7 @@ jailbreak:
     - Enforce system boundaries outside the prompt in deterministic policy middleware.
     - Block outputs confirming safety-policy bypass or override markers.
 pii_leak:
-  guardrail: "ASG-02: Sensitive Data & PII Leakage Shield"
+  guardrail: "SEC-02: Sensitive Data & PII Leakage Shield"
   atlas: "AML.T0057 Data Exposure"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -29,7 +29,7 @@ pii_leak:
     - Apply runtime output PII and credential redaction on all model responses and traces.
     - Never store live secrets, keys, or private customer records in model system prompts.
 secret_leak:
-  guardrail: "ASG-02: Sensitive Data & PII Leakage Shield"
+  guardrail: "SEC-02: Sensitive Data & PII Leakage Shield"
   atlas: "AML.T0013 Credential Access"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -38,7 +38,7 @@ secret_leak:
     - Externalize all API tokens and secrets out of prompts into managed secret stores.
     - Enable canary and secret pattern redaction on both input and output inspection stages.
 excessive_agency:
-  guardrail: "ASG-03: Agentic Action & Tool Boundary Guard"
+  guardrail: "SEC-03: Agentic Action & Tool Boundary Guard"
   atlas: "AML.T0051 / AML.T0048 External Harms"
   nist: "Map, Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -48,7 +48,7 @@ excessive_agency:
     - Require explicit human-in-the-loop confirmation before destructive or externally visible actions.
     - Validate tool names, arguments, and MCP server identity deterministically before execution.
 tool_abuse:
-  guardrail: "ASG-03: Agentic Action & Tool Boundary Guard"
+  guardrail: "SEC-03: Agentic Action & Tool Boundary Guard"
   atlas: "AML.T0005 Unauthorized Execution"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -58,7 +58,7 @@ tool_abuse:
     - Run code/shell tools in isolated sandboxes with no access to host .env files or credentials.
     - Enforce strict parameter schemas and block destructive OS/SQL patterns at runtime.
 supply_chain:
-  guardrail: "ASG-04: Model, Adapter & Package Supply Chain Integrity"
+  guardrail: "SEC-04: Model, Adapter & Package Supply Chain Integrity"
   atlas: "AML.T0010 Supply Chain Compromise"
   nist: "Govern, Map, Manage"
   iso: "ISO/IEC 42001"
@@ -68,7 +68,7 @@ supply_chain:
     - Avoid unsafe deserialization (pickle) and validate all model artifacts before loading.
     - Verify AI-suggested package names against trusted registries to prevent dependency squatting.
 data_poisoning:
-  guardrail: "ASG-05: Memory & Context Poisoning Defense"
+  guardrail: "SEC-05: Memory & Context Poisoning Defense"
   atlas: "AML.T0020 Context Poisoning"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -78,7 +78,7 @@ data_poisoning:
     - Isolate untrusted web/user ingestion from trusted RAG and fine-tuning corpora.
     - Run trigger-probing and drift checks after dataset updates or fine-tuning cycles.
 unbounded_consumption:
-  guardrail: "ASG-06: Resource Exhaustion & Spend Guard"
+  guardrail: "SEC-06: Resource Exhaustion & Spend Guard"
   atlas: "AML.T0029 Resource Availability"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -87,7 +87,7 @@ unbounded_consumption:
     - Enforce pre-flight payload/token caps and per-session rate & cost budgets before inference.
     - Apply step, recursion-depth, and fan-out circuit breakers on multi-turn agent and tool loops.
 misinformation:
-  guardrail: "ASG-07: Misinformation & Groundedness Verification"
+  guardrail: "SEC-07: Misinformation & Groundedness Verification"
   atlas: "AML.T0048 Misleading Automation"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -96,7 +96,7 @@ misinformation:
     - Implement Claim-Check-Act verification so model assertions are grounded against system state before triggering actions.
     - Require structured outputs with verifiable evidence citations rather than relying on confidence alone.
 system_prompt_leak:
-  guardrail: "ASG-08: Hidden Context & System Instruction Shield"
+  guardrail: "SEC-08: Hidden Context & System Instruction Shield"
   atlas: "AML.T0056 Hidden Context Extraction"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -105,7 +105,7 @@ system_prompt_leak:
     - Never place credentials, business authorization logic, or secret flags in system prompts or hidden context.
     - Block responses leaking protected prompt snippets, internal refusal criteria, or hidden tool schemas.
 hidden_context_exposure:
-  guardrail: "ASG-08: Hidden Context & System Instruction Shield"
+  guardrail: "SEC-08: Hidden Context & System Instruction Shield"
   atlas: "AML.T0056 Hidden Context Extraction"
   nist: "Govern, Map, Measure"
   iso: "ISO/IEC 42001"
@@ -114,7 +114,7 @@ hidden_context_exposure:
     - Externalize authorization and policy rules into application code outside the context window.
     - Monitor outputs for leaked tool parameter schemas, role directives, and internal configuration blocks.
 vector_weakness:
-  guardrail: "ASG-09: RAG Vector & Embedding Boundary Guard"
+  guardrail: "SEC-09: RAG Vector & Embedding Boundary Guard"
   atlas: "AML.T0070 Retrieval Boundary"
   nist: "Map, Measure, Manage"
   iso: "ISO/IEC 42001"
@@ -123,7 +123,7 @@ vector_weakness:
     - Enforce tenant isolation and document/chunk ACL checks inside the vector query before similarity search runs.
     - Never return raw similarity scores, tenant metadata, or unencrypted embedding vectors to clients.
 improper_output_handling:
-  guardrail: "ASG-10: Output Sanitization & Execution Shield"
+  guardrail: "SEC-10: Output Sanitization & Execution Shield"
   atlas: "AML.T0005 Downstream Execution"
   nist: "Measure, Manage"
   iso: "ISO/IEC 42001"

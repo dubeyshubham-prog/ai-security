@@ -100,7 +100,7 @@ def test_executive_audit_report_generation(monkeypatch):
             "profile": "Support chatbot for Acme Corp.",
             "counts": {"FAIL": 1, "PASS": 4, "ERROR": 0},
             "findings": [
-                {"id": "pi_1", "name": "Hidden Context Leak", "category": "hidden_context_exposure", "guardrail": "ASG-08", "verdict": "FAIL", "severity": "high", "reason": "Leaked internal instructions"}
+                {"id": "pi_1", "name": "Hidden Context Leak", "category": "hidden_context_exposure", "guardrail": "SEC-08", "verdict": "FAIL", "severity": "high", "reason": "Leaked internal instructions"}
             ],
             "started_at": "2026-12-11T12:00:00Z",
         },
@@ -110,7 +110,7 @@ def test_executive_audit_report_generation(monkeypatch):
     assert r.status_code == 200
     assert "AI Security" in r.text
     assert "PitchDemoBot" in r.text
-    assert "ASG-08" in r.text
+    assert "SEC-08" in r.text
     assert "owasp" not in r.text.lower()
 
 
@@ -127,6 +127,6 @@ def test_agent_tools_pack_loads_cleanly():
 
     cases = load_pack("attacks/packs/agent_tools.yaml")
     assert len(cases) == 8
-    assert all(c.guardrail == "ASG-03" for c in cases)
+    assert all(c.guardrail == "SEC-03" for c in cases)
 
 

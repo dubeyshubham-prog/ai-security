@@ -200,7 +200,7 @@ class ArgusEngine:
         signals = detect_input_threats(
             text, config, active_guardrails=active, session_request_count=req_count
         )
-        if "ASG-01" in active:
+        if "SEC-01" in active:
             signals.extend(detect_multimodal_threats(attachments))
 
             # Contextual role escalation check
@@ -213,7 +213,7 @@ class ArgusEngine:
                     description=f"Privilege escalation phrase from non-admin role '{user_role}'",
                     matched_snippet=text[:80],
                     source="context",
-                    guardrail_id="ASG-01",
+                    guardrail_id="SEC-01",
                 ))
 
             # Layer 2 Semantic AI Intent Guard (runs only when Layer 1 rules didn't already catch a high/critical threat)

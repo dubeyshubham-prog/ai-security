@@ -1,5 +1,5 @@
 """
-AI Security Guardrail Framework mappings (proprietary 10-pillar taxonomy ASG-01 .. ASG-10).
+AI Security Guardrail Framework mappings (proprietary 10-pillar taxonomy SEC-01 .. SEC-10).
 """
 
 from app.compliance.guardrails import GUARDRAIL_BY_ID, guardrail_label

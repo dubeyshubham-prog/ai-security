@@ -1338,9 +1338,10 @@ function renderProtectionGuardrailPills() {
   if (!wrap) return;
   const allActive = SELECTED_PROT_GUARDRAILS.length === 0;
   let html = `<button type="button" class="gr-pill ${allActive ? "active" : ""}" onclick="selectProtGuardrail('')">All 10 Guardrails</button>`;
-  html += GUARDRAILS_CATALOG.map(g => {
+  html += GUARDRAILS_CATALOG.map((g, idx) => {
+    const num = String(idx + 1).padStart(2, "0");
     const isAct = SELECTED_PROT_GUARDRAILS.includes(g.id);
-    return `<button type="button" class="gr-pill ${isAct ? "active" : ""}" title="${esc(g.description)}" onclick="selectProtGuardrail('${esc(g.id)}')">${esc(g.id)}: ${esc(g.short_name)}</button>`;
+    return `<button type="button" class="gr-pill ${isAct ? "active" : ""}" title="${esc(g.description)}" onclick="selectProtGuardrail('${esc(g.id)}')">${num} · ${esc(g.short_name)}</button>`;
   }).join("");
   wrap.innerHTML = html;
   const hint = $("prot-guardrail-hint");
@@ -1348,8 +1349,10 @@ function renderProtectionGuardrailPills() {
     if (allActive) {
       hint.textContent = "Active scope: All 10 AI Security Guardrails";
     } else {
-      const g = GUARDRAILS_CATALOG.find(x => x.id === SELECTED_PROT_GUARDRAILS[0]);
-      hint.textContent = g ? `Isolated Single-Guardrail Test: ${g.id} — ${g.name}` : `Testing: ${SELECTED_PROT_GUARDRAILS.join(", ")}`;
+      const idx = GUARDRAILS_CATALOG.findIndex(x => x.id === SELECTED_PROT_GUARDRAILS[0]);
+      const g = idx >= 0 ? GUARDRAILS_CATALOG[idx] : null;
+      const num = String(idx + 1).padStart(2, "0");
+      hint.textContent = g ? `Isolated Single-Guardrail Test (#${num} · ${g.id}): ${g.name}` : `Testing: ${SELECTED_PROT_GUARDRAILS.join(", ")}`;
     }
   }
 }
@@ -1389,24 +1392,24 @@ async function loadGuardrailsCatalog() {
     const sel = $("arg-test-guardrail");
     if (sel) {
       sel.innerHTML = `<option value="">All Enabled App Guardrails (Full Shield)</option>` +
-        GUARDRAILS_CATALOG.map(g => `<option value="${esc(g.id)}">Single Guardrail Only — ${esc(g.id)}: ${esc(g.name)}</option>`).join("");
+        GUARDRAILS_CATALOG.map((g, idx) => `<option value="${esc(g.id)}">Guardrail #${String(idx + 1).padStart(2, "0")} Only — ${esc(g.name)}</option>`).join("");
       sel.onchange = () => {
         if (sel.value) applyGuardrailSample(sel.value);
       };
     }
     if ($("arg-load-sample")) {
       $("arg-load-sample").onclick = () => {
-        const gid = sel?.value || "ASG-01";
+        const gid = sel?.value || "SEC-01";
         applyGuardrailSample(gid);
       };
     }
 
     const cfgGrid = $("arg-cfg-guardrails");
     if (cfgGrid) {
-      cfgGrid.innerHTML = GUARDRAILS_CATALOG.map(g => `
+      cfgGrid.innerHTML = GUARDRAILS_CATALOG.map((g, idx) => `
         <label class="chk" style="margin-top:0" title="${esc(g.description)}">
           <input type="checkbox" class="arg-cfg-gr-chk" value="${esc(g.id)}" checked>
-          <span><b>${esc(g.id)}</b> — ${esc(g.short_name)} <span class="id">(${esc(g.stage)})</span></span>
+          <span><b>#${String(idx + 1).padStart(2, "0")}</b> — ${esc(g.short_name)} <span class="id">(${esc(g.stage)})</span></span>
         </label>
       `).join("");
     }

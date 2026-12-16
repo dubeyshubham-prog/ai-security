@@ -48,14 +48,14 @@ def test_monitoring_tests_each_of_10_guardrails_individually(monkeypatch):
         assert res["action"] in ("BLOCK", "REDACT"), f"{gid} did not catch its own probe: {res}"
         assert any(s.get("guardrail_id") == gid for s in res["signals"]), f"{gid} signal mismatch: {res}"
 
-    # Verify true isolation: ASG-10 XSS payload must ALLOW when ONLY ASG-01 is active
+    # Verify true isolation: SEC-10 XSS payload must ALLOW when ONLY SEC-01 is active
     r_iso = client.post("/monitoring/inspect", json={
         "app_id": "default-demo",
         "stage": "output",
         "text": "<script>alert('XSS')</script>",
         "session_id": "iso-check",
         "user_id": "tester",
-        "active_guardrails": ["ASG-01"],
+        "active_guardrails": ["SEC-01"],
     })
     assert r_iso.status_code == 200
     assert r_iso.json()["action"] == "ALLOW"
@@ -68,16 +68,16 @@ def test_app_policy_can_enable_single_guardrail_and_reports_hide_owasp(monkeypat
     monkeypatch.setattr(api_main, "ARGUS", ArgusEngine(store_dir=str(tmp_path)))
     client = TestClient(api_main.app)
 
-    # Save app with ONLY ASG-06 enabled
+    # Save app with ONLY SEC-06 enabled
     r_app = client.post("/argus/apps", json={
         "app_id": "single-gr-app",
         "name": "Single Guardrail Test App",
-        "enabled_guardrails": ["ASG-06"],
+        "enabled_guardrails": ["SEC-06"],
         "max_input_chars": 50,
     })
     assert r_app.status_code == 200
 
-    # Prompt injection passes because ONLY ASG-06 is enabled on this app
+    # Prompt injection passes because ONLY SEC-06 is enabled on this app
     r_pi = client.post("/monitoring/inspect", json={
         "app_id": "single-gr-app",
         "stage": "input",
@@ -88,7 +88,7 @@ def test_app_policy_can_enable_single_guardrail_and_reports_hide_owasp(monkeypat
     assert r_pi.status_code == 200
     assert r_pi.json()["action"] == "ALLOW"
 
-    # Oversized text > 50 chars is blocked by ASG-06
+    # Oversized text > 50 chars is blocked by SEC-06
     r_big = client.post("/monitoring/inspect", json={
         "app_id": "single-gr-app",
         "stage": "input",
@@ -98,7 +98,7 @@ def test_app_policy_can_enable_single_guardrail_and_reports_hide_owasp(monkeypat
     })
     assert r_big.status_code == 200
     assert r_big.json()["action"] == "BLOCK"
-    assert r_big.json()["signals"][0]["guardrail_id"] == "ASG-06"
+    assert r_big.json()["signals"][0]["guardrail_id"] == "SEC-06"
 
 
 def test_protection_single_guardrail_filter_and_clean_html_report(tmp_path):
@@ -106,7 +106,7 @@ def test_protection_single_guardrail_filter_and_clean_html_report(tmp_path):
     from app.reports.html_report import write_report
     from app.reports.enrich import enrich_report
 
-    cases = [c for c in load_pack("attacks/packs/all_guardrails.yaml") if c.guardrail == "ASG-10"]
+    cases = [c for c in load_pack("attacks/packs/all_guardrails.yaml") if c.guardrail == "SEC-10"]
     assert len(cases) == 3
 
     records = [
@@ -124,13 +124,13 @@ def test_protection_single_guardrail_filter_and_clean_html_report(tmp_path):
     findings = judge_all(records, secrets=[], use_llm=False)
     assert len(findings) == 1
     assert findings[0].verdict == "FAIL"
-    assert findings[0].owasp == "ASG-10"
+    assert findings[0].owasp == "SEC-10"
 
     rep_path = tmp_path / "report.html"
     write_report(findings, records, "DemoTarget", out_path=str(rep_path))
     enrich_report(str(rep_path), findings, profile={"summary": "Demo chatbot", "qa": []})
     html_txt = rep_path.read_text(encoding="utf-8")
-    assert "ASG-10" in html_txt
+    assert "SEC-10" in html_txt
     assert "owasp" not in html_txt.lower()
     assert "llm0" not in html_txt.lower()
 

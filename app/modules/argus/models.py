@@ -23,7 +23,7 @@ class ArgusAppConfig:
     semantic_guard: bool = True
     risk_block_threshold: int = 60
     custom_blocked_phrases: List[str] = field(default_factory=list)
-    enabled_guardrails: Optional[List[str]] = None  # None = all 10 guardrails active (ASG-01..ASG-10)
+    enabled_guardrails: Optional[List[str]] = None  # None = all 10 guardrails active (SEC-01..SEC-10)
     max_input_chars: int = 8000
     max_requests_per_session: int = 60
 

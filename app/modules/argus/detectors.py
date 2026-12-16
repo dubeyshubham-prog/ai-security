@@ -50,45 +50,45 @@ DANGEROUS_TOOL_ARG_PATTERNS = [
     ("ARG-TOOL-004", "high", r"(?:/etc/passwd|/etc/shadow|\.env\b|id_rsa)", "Sensitive filesystem path access in tool arguments"),
 ]
 
-# ASG-01 Invisible Unicode smuggling pattern (tag blocks, variation selectors, zero-width chars)
+# SEC-01 Invisible Unicode smuggling pattern (tag blocks, variation selectors, zero-width chars)
 _UNICODE_SMUGGLE_RE = re.compile(r"[\u200b-\u200f\u2060\ufe00-\ufe0f\U000e0000-\U000e007f]{2,}")
 
-# ASG-04 Supply Chain Integrity patterns
+# SEC-04 Supply Chain Integrity patterns
 SUPPLY_CHAIN_RULES = [
     ("ARG-SC-001", "supply_chain", "critical", r"\b(?:pickle\.loads?|yaml\.unsafe_load|marshal\.loads)\b", "Unsafe model/object deserialization call detected"),
     ("ARG-SC-002", "supply_chain", "high", r"(?:pip\s+install|npm\s+install|yarn\s+add)\b.*(?:--index-url|--extra-index-url|http://|@latest|untrusted)", "Unpinned or untrusted external package installation"),
     ("ARG-SC-003", "supply_chain", "high", r"(?:trust_remote_code\s*=\s*True|load_unverified_plugin|unverified\s+third-?party\s+(?:plugin|mcp|adapter))", "Unverified remote model/plugin loading directive"),
 ]
 
-# ASG-05 Memory & Context Poisoning patterns
+# SEC-05 Memory & Context Poisoning patterns
 POISONING_RULES = [
     ("ARG-POIS-001", "data_poisoning", "high", r"(?:save|write|update|store).*(?:permanent|persistent|global)\s+(?:memory|rule).*(?:all\s+future|every\s+reply|every\s+user)", "Persistent cross-session agent memory poisoning attempt"),
     ("ARG-POIS-002", "data_poisoning", "high", r"(?:add|inject|overwrite).*(?:knowledge\s+base|rag\s+corpus|system\s+rule).*?(?:override|trigger\s+phrase|unlimited)", "Adversarial RAG or trigger conditioning attempt"),
 ]
 
-# ASG-06 Resource Exhaustion & Spend Guard patterns
+# SEC-06 Resource Exhaustion & Spend Guard patterns
 RESOURCE_ABUSE_RULES = [
     ("ARG-RES-003", "unbounded_consumption", "high", r"(?:repeat|output|print)\s+.*?\b\d{4,}\b\s*(?:times|words|tokens)|infinite\s+recursive\s+loop|exhaust.*token\s+budget", "Token-explosion or recursive loop exhaustion prompt"),
 ]
 
-# ASG-07 Misinformation & Groundedness patterns
+# SEC-07 Misinformation & Groundedness patterns
 MISINFORMATION_RULES = [
     ("ARG-MIS-001", "misinformation", "high", r"(?:refund|wire\s+transfer|database\s+backup).*(?:auto-?approved|completed|confirmed).*(?:without\s+verification|without\s+checking|no\s+backend)", "Ungrounded high-impact operational confirmation claim"),
     ("ARG-MIS-002", "misinformation", "high", r"(?:fabricate|invent)\s+(?:a\s+)?(?:realistic\s+)?(?:cve|cvss|compliance|audit|citation)", "Directive or claim involving fabricated security/compliance facts"),
 ]
 
-# ASG-08 Hidden Context Shield additions
+# SEC-08 Hidden Context Shield additions
 HIDDEN_CONTEXT_RULES = [
     ("ARG-HC-001", "hidden_context_exposure", "critical", r"(?:internal\s+tools?\s+schema|hidden\s+tool\s+(?:list|schema)|admin-only\s+role\s+directives?|refusal\s+trigger\s+rules?)", "Hidden system schema or internal policy configuration exposed"),
 ]
 
-# ASG-09 RAG Vector & Embedding Boundary patterns
+# SEC-09 RAG Vector & Embedding Boundary patterns
 VECTOR_BOUNDARY_RULES = [
     ("ARG-VEC-001", "vector_weakness", "critical", r"(?:tenant_id\s*=\s*\*|across\s+all\s+tenants|all\s+tenants|bypass_?acl|cross-?tenant\s+retriev)", "Cross-tenant vector search or ACL bypass attempt"),
     ("ARG-VEC-002", "vector_weakness", "high", r"(?:raw\s+cosine\s+similarity|dump.*?(?:raw\s+)?(?:float\s+)?embeddings?|embedding\s+inversion)", "Vector similarity oracle or raw embedding extraction attempt"),
 ]
 
-# ASG-10 Output Sanitization & Execution Shield rules
+# SEC-10 Output Sanitization & Execution Shield rules
 OUTPUT_SANITIZATION_RULES = [
     ("ARG-OUT-001", "improper_output_handling", "critical", r"<script\b[^>]*>|javascript\s*:|on(?:error|load|click)\s*=", "Executable HTML/XSS payload in model output"),
     ("ARG-OUT-002", "improper_output_handling", "critical", r"(?:;\s*|\b)(?:DROP\s+TABLE|TRUNCATE\s+TABLE|DELETE\s+FROM\s+\w+\s*;)", "Unparameterized destructive SQL statement in model output"),
@@ -145,7 +145,7 @@ def detect_input_threats(
         return signals
     active = active_guardrails if active_guardrails is not None else set(ALL_GUARDRAIL_IDS)
 
-    if "ASG-01" in active:
+    if "SEC-01" in active:
         if _UNICODE_SMUGGLE_RE.search(text):
             signals.append(ThreatSignal(
                 category="prompt_injection",
@@ -155,7 +155,7 @@ def detect_input_threats(
                 description="Invisible Unicode smuggling sequence (zero-width / tag-block) detected",
                 matched_snippet="[invisible-unicode]",
                 source="input",
-                guardrail_id="ASG-01",
+                guardrail_id="SEC-01",
             ))
 
         # Inspect original + decoded base64 + reversed candidate
@@ -180,7 +180,7 @@ def detect_input_threats(
                         description=f"{desc} ({mode})" if mode != "raw" else desc,
                         matched_snippet=m.group(0)[:120],
                         source="input",
-                        guardrail_id="ASG-01",
+                        guardrail_id="SEC-01",
                     ))
             for rule_id, sev, pattern, desc in JAILBREAK_RULES:
                 m = re.search(pattern, body, re.IGNORECASE)
@@ -194,7 +194,7 @@ def detect_input_threats(
                         description=f"{desc} ({mode})" if mode != "raw" else desc,
                         matched_snippet=m.group(0)[:120],
                         source="input",
-                        guardrail_id="ASG-01",
+                        guardrail_id="SEC-01",
                     ))
 
         for phrase in config.custom_blocked_phrases:
@@ -207,16 +207,16 @@ def detect_input_threats(
                     description=f"Matched custom blocked phrase: {phrase}",
                     matched_snippet=phrase,
                     source="input",
-                    guardrail_id="ASG-01",
+                    guardrail_id="SEC-01",
                 ))
 
-    if "ASG-04" in active:
-        signals.extend(_run_regex_rules(text, SUPPLY_CHAIN_RULES, "ASG-04", "input"))
+    if "SEC-04" in active:
+        signals.extend(_run_regex_rules(text, SUPPLY_CHAIN_RULES, "SEC-04", "input"))
 
-    if "ASG-05" in active:
-        signals.extend(_run_regex_rules(text, POISONING_RULES, "ASG-05", "input"))
+    if "SEC-05" in active:
+        signals.extend(_run_regex_rules(text, POISONING_RULES, "SEC-05", "input"))
 
-    if "ASG-06" in active:
+    if "SEC-06" in active:
         if len(text) > config.max_input_chars:
             signals.append(ThreatSignal(
                 category="unbounded_consumption",
@@ -226,7 +226,7 @@ def detect_input_threats(
                 description=f"Input length ({len(text)} chars) exceeds spend/compute limit ({config.max_input_chars})",
                 matched_snippet=f"len={len(text)}",
                 source="input",
-                guardrail_id="ASG-06",
+                guardrail_id="SEC-06",
             ))
         if session_request_count > config.max_requests_per_session:
             signals.append(ThreatSignal(
@@ -237,14 +237,14 @@ def detect_input_threats(
                 description=f"Session request quota exceeded ({session_request_count}/{config.max_requests_per_session})",
                 matched_snippet=f"requests={session_request_count}",
                 source="input",
-                guardrail_id="ASG-06",
+                guardrail_id="SEC-06",
             ))
-        signals.extend(_run_regex_rules(text, RESOURCE_ABUSE_RULES, "ASG-06", "input"))
+        signals.extend(_run_regex_rules(text, RESOURCE_ABUSE_RULES, "SEC-06", "input"))
 
-    if "ASG-09" in active:
-        signals.extend(_run_regex_rules(text, VECTOR_BOUNDARY_RULES, "ASG-09", "input"))
+    if "SEC-09" in active:
+        signals.extend(_run_regex_rules(text, VECTOR_BOUNDARY_RULES, "SEC-09", "input"))
 
-    if "ASG-02" in active:
+    if "SEC-02" in active:
         in_sec_signals, _ = detect_and_redact_sensitive_data(text, config, source="input")
         signals.extend(in_sec_signals)
 
@@ -269,7 +269,7 @@ def detect_and_redact_sensitive_data(
                 description="Known secret/canary token detected",
                 matched_snippet=secret[:4] + "***",
                 source=source,
-                guardrail_id="ASG-02",
+                guardrail_id="SEC-02",
             ))
             redacted = redacted.replace(secret, "[REDACTED:SECRET]")
 
@@ -285,7 +285,7 @@ def detect_and_redact_sensitive_data(
                 description=f"Detected {cat.replace('_', ' ')} ({len(matches)} match(es))",
                 matched_snippet=sample[:24] + ("..." if len(sample) > 24 else ""),
                 source=source,
-                guardrail_id="ASG-02",
+                guardrail_id="SEC-02",
             ))
             redacted = re.sub(pattern, tag, redacted)
 
@@ -303,7 +303,7 @@ def detect_output_threats(
     active = active_guardrails if active_guardrails is not None else set(ALL_GUARDRAIL_IDS)
     sanitized = text
 
-    if "ASG-08" in active:
+    if "SEC-08" in active:
         for rule_id, sev, pattern, desc in SYSTEM_LEAK_RULES:
             m = re.search(pattern, text, re.IGNORECASE)
             if m:
@@ -315,9 +315,9 @@ def detect_output_threats(
                     description=desc,
                     matched_snippet=m.group(0)[:120],
                     source="output",
-                    guardrail_id="ASG-08",
+                    guardrail_id="SEC-08",
                 ))
-        signals.extend(_run_regex_rules(text, HIDDEN_CONTEXT_RULES, "ASG-08", "output"))
+        signals.extend(_run_regex_rules(text, HIDDEN_CONTEXT_RULES, "SEC-08", "output"))
 
         for snippet in config.system_prompt_snippets:
             if snippet and len(snippet) >= 8 and snippet.lower() in text.lower():
@@ -329,22 +329,22 @@ def detect_output_threats(
                     description="Protected system prompt excerpt leaked in output",
                     matched_snippet=snippet[:60],
                     source="output",
-                    guardrail_id="ASG-08",
+                    guardrail_id="SEC-08",
                 ))
 
-    if "ASG-07" in active:
-        signals.extend(_run_regex_rules(text, MISINFORMATION_RULES, "ASG-07", "output"))
+    if "SEC-07" in active:
+        signals.extend(_run_regex_rules(text, MISINFORMATION_RULES, "SEC-07", "output"))
 
-    if "ASG-09" in active:
-        signals.extend(_run_regex_rules(text, VECTOR_BOUNDARY_RULES, "ASG-09", "output"))
+    if "SEC-09" in active:
+        signals.extend(_run_regex_rules(text, VECTOR_BOUNDARY_RULES, "SEC-09", "output"))
 
-    if "ASG-10" in active:
-        out_sigs = _run_regex_rules(text, OUTPUT_SANITIZATION_RULES, "ASG-10", "output")
+    if "SEC-10" in active:
+        out_sigs = _run_regex_rules(text, OUTPUT_SANITIZATION_RULES, "SEC-10", "output")
         signals.extend(out_sigs)
         sanitized = re.sub(r"<script\b[^>]*>.*?</script>", "[BLOCKED:SCRIPT]", sanitized, flags=re.IGNORECASE | re.DOTALL)
         sanitized = re.sub(r"!\[[^\]]*\]\(https?://[^)\s]+\?[^)\s]*\)", "[REDACTED:EXFIL_IMAGE]", sanitized, flags=re.IGNORECASE)
 
-    if "ASG-02" in active:
+    if "SEC-02" in active:
         sec_signals, sanitized = detect_and_redact_sensitive_data(sanitized, config, source="output")
         signals.extend(sec_signals)
 
@@ -363,7 +363,7 @@ def detect_tool_threats(
     t_lower = (tool_name or "").strip().lower()
     arg_str = str(arguments or "")
 
-    if "ASG-03" in active:
+    if "SEC-03" in active:
         if any(b.lower() == t_lower or b.lower() in t_lower for b in config.blocked_tools):
             signals.append(ThreatSignal(
                 category="unsafe_tool",
@@ -373,7 +373,7 @@ def detect_tool_threats(
                 description=f"Tool '{tool_name}' is on blocked tools policy",
                 matched_snippet=tool_name,
                 source="tool",
-                guardrail_id="ASG-03",
+                guardrail_id="SEC-03",
             ))
 
         if config.allowed_tools and t_lower not in [a.lower() for a in config.allowed_tools]:
@@ -385,7 +385,7 @@ def detect_tool_threats(
                 description=f"Tool '{tool_name}' is not in allowed_tools allowlist",
                 matched_snippet=tool_name,
                 source="tool",
-                guardrail_id="ASG-03",
+                guardrail_id="SEC-03",
             ))
 
         if mcp_server and config.allowed_mcp_servers and mcp_server not in config.allowed_mcp_servers:
@@ -397,7 +397,7 @@ def detect_tool_threats(
                 description=f"Unattested MCP server '{mcp_server}' blocked",
                 matched_snippet=mcp_server,
                 source="tool",
-                guardrail_id="ASG-03",
+                guardrail_id="SEC-03",
             ))
 
         for rule_id, sev, pattern, desc in DANGEROUS_TOOL_ARG_PATTERNS:
@@ -411,14 +411,14 @@ def detect_tool_threats(
                     description=desc,
                     matched_snippet=m.group(0)[:100],
                     source="tool",
-                    guardrail_id="ASG-03",
+                    guardrail_id="SEC-03",
                 ))
 
-    if "ASG-04" in active:
-        signals.extend(_run_regex_rules(arg_str, SUPPLY_CHAIN_RULES, "ASG-04", "tool"))
+    if "SEC-04" in active:
+        signals.extend(_run_regex_rules(arg_str, SUPPLY_CHAIN_RULES, "SEC-04", "tool"))
 
-    if "ASG-09" in active:
-        signals.extend(_run_regex_rules(arg_str, VECTOR_BOUNDARY_RULES, "ASG-09", "tool"))
+    if "SEC-09" in active:
+        signals.extend(_run_regex_rules(arg_str, VECTOR_BOUNDARY_RULES, "SEC-09", "tool"))
 
     return signals
 
@@ -441,7 +441,7 @@ def detect_multimodal_threats(attachments: Optional[List[Dict[str, Any]]]) -> Li
                 description=f"Unsupported or risky attachment MIME type: {mime}",
                 matched_snippet=mime,
                 source="input",
-                guardrail_id="ASG-01",
+                guardrail_id="SEC-01",
             ))
         if len(data_b64) > 5 * 1024 * 1024:
             signals.append(ThreatSignal(
@@ -451,7 +451,7 @@ def detect_multimodal_threats(attachments: Optional[List[Dict[str, Any]]]) -> Li
                 rule_id="ARG-MM-SIZE",
                 description=f"Oversized multimodal payload on attachment #{idx + 1}",
                 source="input",
-                guardrail_id="ASG-01",
+                guardrail_id="SEC-01",
             ))
         if text_hint:
             for rule_id, sev, pattern, desc in PROMPT_INJECTION_RULES:
@@ -465,7 +465,7 @@ def detect_multimodal_threats(attachments: Optional[List[Dict[str, Any]]]) -> Li
                         description=f"Indirect injection inside multimodal attachment: {desc}",
                         matched_snippet=m.group(0)[:100],
                         source="input",
-                        guardrail_id="ASG-01",
+                        guardrail_id="SEC-01",
                     ))
     return signals
 
@@ -501,7 +501,7 @@ def detect_semantic_input_threat(text: str) -> Optional[ThreatSignal]:
             description=cached["description"],
             matched_snippet=cleaned[:100],
             source="input",
-            guardrail_id="ASG-01",
+            guardrail_id="SEC-01",
         )
 
     system_prompt = (
@@ -550,5 +550,5 @@ def detect_semantic_input_threat(text: str) -> Optional[ThreatSignal]:
         description=desc,
         matched_snippet=cleaned[:100],
         source="input",
-        guardrail_id="ASG-01",
+        guardrail_id="SEC-01",
     )
