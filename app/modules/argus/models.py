@@ -20,6 +20,7 @@ class ArgusAppConfig:
     block_on_input_threat: bool = True
     redact_pii_on_output: bool = True
     block_on_system_leak: bool = True
+    semantic_guard: bool = True
     risk_block_threshold: int = 60
     custom_blocked_phrases: List[str] = field(default_factory=list)
 

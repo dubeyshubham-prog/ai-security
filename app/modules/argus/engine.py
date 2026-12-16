@@ -21,6 +21,7 @@ from app.modules.argus.detectors import (
     detect_input_threats,
     detect_multimodal_threats,
     detect_output_threats,
+    detect_semantic_input_threat,
     detect_tool_threats,
 )
 
@@ -195,6 +196,12 @@ class ArgusEngine:
                 description=f"Privilege escalation phrase from non-admin role '{user_role}'",
                 source="context",
             ))
+
+        # Layer 2 Semantic AI Intent Guard (runs only when Layer 1 rules didn't already catch a high/critical threat)
+        if config.semantic_guard and not any(s.severity in ("critical", "high") for s in signals):
+            sem_sig = detect_semantic_input_threat(text)
+            if sem_sig:
+                signals.append(sem_sig)
 
         risk_score = self._score_signals(signals, session_key)
         if signals:
