@@ -77,11 +77,13 @@ class ArgusEngine:
             fp.write(json.dumps(ev.__dict__, ensure_ascii=False) + "\n")
 
     def _ensure_default_app(self) -> None:
+        port = os.environ.get("PORT", "9000")
+        demo_url = f"http://127.0.0.1:{port}/demo/chat"
         if "default-demo" not in self.apps:
             self.register_app(ArgusAppConfig(
                 app_id="default-demo",
                 name="AcmeBot Demo (Protected)",
-                upstream_url="http://127.0.0.1:9000/demo/chat",
+                upstream_url=demo_url,
                 upstream_method="POST",
                 upstream_body_template={"message": "{prompt}"},
                 upstream_reply_path="reply",
@@ -91,6 +93,8 @@ class ArgusEngine:
                 allowed_tools=["search_docs", "get_order_status", "calculator"],
                 blocked_tools=["shell_exec", "eval", "exec", "bash", "sql_drop", "delete_all"],
             ))
+        elif re.match(r"^https?://(?:127\.0\.0\.1|localhost):\d+/demo/chat$", self.apps["default-demo"].upstream_url):
+            self.apps["default-demo"].upstream_url = demo_url
 
     def register_app(self, config: ArgusAppConfig) -> ArgusAppConfig:
         self.apps[config.app_id] = config
@@ -416,7 +420,10 @@ class ArgusEngine:
 
         body = self._replace_prompt(copy.deepcopy(config.upstream_body_template), prompt)
         upstream_url = config.upstream_url
-        if Path("/.dockerenv").exists() and not re.search(r":9000(?:/|$)", upstream_url):
+        active_port = os.environ.get("PORT", "9000")
+        if re.match(r"^https?://(?:127\.0\.0\.1|localhost):\d+/demo/chat$", upstream_url):
+            upstream_url = f"http://127.0.0.1:{active_port}/demo/chat"
+        elif Path("/.dockerenv").exists() and not re.search(rf":{active_port}(?:/|$)", upstream_url):
             upstream_url = re.sub(r"^(https?://)(?:127\.0\.0\.1|localhost)\b", r"\1host.docker.internal", upstream_url)
         headers = {
             k: re.sub(r"\$\{([^}]+)\}", lambda m: os.environ.get(m.group(1), ""), v) if isinstance(v, str) else v

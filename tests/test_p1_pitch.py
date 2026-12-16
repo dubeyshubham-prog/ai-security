@@ -111,3 +111,12 @@ def test_executive_audit_report_generation(monkeypatch):
     assert "AI Security" in r.text
     assert "PitchDemoBot" in r.text
     assert "LLM07" in r.text
+
+
+def test_argus_default_demo_adapts_to_render_port(monkeypatch, tmp_path):
+    from app.modules.argus.engine import ArgusEngine
+
+    monkeypatch.setenv("PORT", "10000")
+    eng = ArgusEngine(store_dir=str(tmp_path))
+    assert eng.get_app("default-demo").upstream_url == "http://127.0.0.1:10000/demo/chat"
+
