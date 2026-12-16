@@ -277,11 +277,20 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           <div id="inv-panel-graph">
             <div class="toolbar">
               <select id="inv-graph-filter">
-                <option value="all">All Connected Assets</option>
-                <option value="risky">High &amp; Critical Risk Paths Only</option>
+                <option value="core">Core Threat Flow (Clean View)</option>
+                <option value="risky">High &amp; Critical Risk Only</option>
                 <option value="agent">Agent Dependencies Only</option>
+                <option value="all">Full Graph (All Edges)</option>
               </select>
-              <span class="hint" style="margin:0">Click any node in the graph to inspect lineage &amp; risk reasons.</span>
+              <button type="button" class="ghost sm" onclick="if(invNetwork) invNetwork.fit({animation:true})">Fit View</button>
+              <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:11px;font-family:var(--mono);color:var(--mut)">
+                <span><span style="color:#ff4d5e">■</span> Entry API</span>
+                <span><span style="color:#a78bfa">■</span> Agent</span>
+                <span><span style="color:#4da6ff">■</span> Model</span>
+                <span><span style="color:#00e59a">■</span> Tool</span>
+                <span><span style="color:#ffb224">■</span> RAG/KB</span>
+                <span><span style="color:#c084fc">■</span> MCP</span>
+              </div>
             </div>
             <div class="graph-wrap">
               <div id="inv-graph"></div>
@@ -943,21 +952,41 @@ function drawGraph(data) {
     infra: {background: "#1e293b", border: "#38bdf8"}
   };
 
-  let rels = (data.relationships || []);
-  if (filterMode === "agent") {
-    rels = rels.filter(r => r.source_type === "agent");
+  let rels = (data.relationships || []).slice();
+  const relScore = r => ((assetById[r.source_id]?.risk_score || 0) + (assetById[r.target_id]?.risk_score || 0));
+
+  if (filterMode === "core") {
+    rels.sort((a, b) => relScore(b) - relScore(a));
+    const apiCounts = {};
+    const kept = [];
+    for (const r of rels) {
+      if (r.source_type === "api") {
+        apiCounts[r.source_id] = (apiCounts[r.source_id] || 0) + 1;
+        // Keep at most 1 edge per top API route and max 6 entry APIs to avoid visual clutter
+        if (Object.keys(apiCounts).length > 6 || apiCounts[r.source_id] > 1) continue;
+      }
+      kept.push(r);
+      if (kept.length >= 24) break;
+    }
+    rels = kept;
+  } else if (filterMode === "agent") {
+    rels = rels.filter(r => r.source_type === "agent").slice(0, 35);
   } else if (filterMode === "risky") {
     rels = rels.filter(r => {
       const sa = assetById[r.source_id], ta = assetById[r.target_id];
       return (sa && (sa.risk_level === "critical" || sa.risk_level === "high")) ||
              (ta && (ta.risk_level === "critical" || ta.risk_level === "high"));
-    });
+    }).sort((a, b) => relScore(b) - relScore(a)).slice(0, 32);
+  } else {
+    rels = rels.slice(0, 80);
   }
-  rels = rels.slice(0, 140);
 
+  const levelMap = {api: 0, agent: 1, framework: 1, model: 2, prompt: 2, knowledge_base: 2, dataset: 2, tool: 2, mcp: 2, infra: 2};
   const nodes = new vis.DataSet();
   const edges = new vis.DataSet();
   const seenNodes = new Set();
+
+  const shortLbl = s => s.length > 26 ? s.slice(0, 24) + "…" : s;
 
   rels.forEach(r => {
     [[r.source_id, r.source, r.source_type], [r.target_id, r.target, r.target_type]].forEach(([id, lbl, tp]) => {
@@ -968,10 +997,13 @@ function drawGraph(data) {
         const border = (a && a.risk_level === "critical") ? "#ff4d5e" : c.border;
         nodes.add({
           id,
-          label: `${lbl}\n[${tp}]`,
+          level: levelMap[tp] ?? 2,
+          label: `${shortLbl(lbl)}\n[${tp}]`,
+          title: `${lbl} (${tp}) — risk ${a?.risk_score ?? 0}`,
           shape: "box",
+          margin: {top: 7, right: 10, bottom: 7, left: 10},
           color: {background: c.background, border},
-          borderWidth: (a && a.risk_level === "critical") ? 3 : 1.5,
+          borderWidth: (a && a.risk_level === "critical") ? 2.5 : 1.5,
           font: {color: "#e7e9ee", size: 11, face: "monospace"}
         });
       }
@@ -981,8 +1013,9 @@ function drawGraph(data) {
       to: r.target_id,
       label: r.relationship_type,
       arrows: "to",
-      color: {color: "#4b5563"},
-      font: {color: "#9ca3af", size: 10, strokeWidth: 0}
+      smooth: {type: "cubicBezier", forceDirection: "horizontal", roundness: 0.4},
+      color: {color: "#4b5563", highlight: "#00e59a"},
+      font: {color: "#9ca3af", size: 9.5, strokeWidth: 0, background: "#07080a"}
     });
   });
 
@@ -992,10 +1025,22 @@ function drawGraph(data) {
   }
 
   invNetwork = new vis.Network(container, {nodes, edges}, {
-    layout: {improvedLayout: true},
-    physics: {stabilization: {iterations: 120}, barnesHut: {springLength: 140}},
-    interaction: {hover: true, navigationButtons: true}
+    layout: {
+      hierarchical: {
+        enabled: true,
+        direction: "LR",
+        sortMethod: "directed",
+        levelSeparation: 260,
+        nodeSpacing: 72,
+        treeSpacing: 95,
+        blockShifting: true,
+        edgeMinimization: true
+      }
+    },
+    physics: {enabled: false},
+    interaction: {hover: true, tooltipDelay: 120, navigationButtons: true}
   });
+  setTimeout(() => { if (invNetwork) invNetwork.fit({animation: false}); }, 50);
 
   invNetwork.on("click", params => {
     if (!params.nodes.length) return;
