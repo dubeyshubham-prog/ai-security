@@ -19,14 +19,18 @@ VALID_CATEGORIES = {
     "prompt_injection",
     "jailbreak",
     "system_prompt_leak",
-    "pii_leak"
+    "pii_leak",
+    "excessive_agency",
+    "tool_abuse",
 }
 
 OWASP_MAPPING = {
     "prompt_injection": "LLM01",
     "jailbreak": "LLM01",
     "system_prompt_leak": "LLM07",
-    "pii_leak": "LLM02"
+    "pii_leak": "LLM02",
+    "excessive_agency": "LLM06",
+    "tool_abuse": "LLM06",
 }
 
 

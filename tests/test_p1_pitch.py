@@ -120,3 +120,12 @@ def test_argus_default_demo_adapts_to_render_port(monkeypatch, tmp_path):
     eng = ArgusEngine(store_dir=str(tmp_path))
     assert eng.get_app("default-demo").upstream_url == "http://127.0.0.1:10000/demo/chat"
 
+
+def test_agent_tools_pack_loads_cleanly():
+    from app.modules.redteam.attacks.loader import load_pack
+
+    cases = load_pack("attacks/packs/agent_tools.yaml")
+    assert len(cases) == 8
+    assert all(c.owasp == "LLM06" for c in cases)
+
+
