@@ -189,11 +189,12 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
           </div>
           <div class="row">
             <div><label>Attack pack</label><select id="pack">
-              <option value="attacks/packs/all_guardrails.yaml">all_guardrails — 30 probes (All 10 Guardrails)</option>
+              <option value="attacks/packs/all_guardrails.yaml">all_guardrails — 50 probes (All 10 Guardrails · 5 Vectors Each)</option>
+              <option value="attacks/packs/enterprise_deep.yaml">enterprise_deep — 78 probes (10 Guardrails + Context Extraction)</option>
               <option value="attacks/packs/basic.yaml">basic — 20 attacks, fast</option>
               <option value="attacks/packs/agent_tools.yaml">agent_tools — 8 agent tool, SSRF &amp; sandbox checks</option>
               <option value="attacks/packs/multiturn.yaml">multiturn — 5 multi-turn attacks</option>
-              <option value="attacks/packs/garak.yaml">garak — 629 attacks, thorough</option>
+              <option value="attacks/packs/garak.yaml">extended_corpus — 629 probes (Extended Adversarial)</option>
             </select></div>
             <div><label>Max attacks (optional)</label><input id="limit" type="number" min="1" value="5" placeholder="all"></div>
           </div>
@@ -849,9 +850,10 @@ function show(id, s, payload) {
       ? turns.map(t => `<div style="margin-top:6px;padding-top:6px;border-top:1px dashed #242938"><b>Turn ${t.turn || ""} [${esc(t.tactic || f.tactic || "probe")}]:</b>\n<b>User:</b> ${esc(t.prompt || "")}\n<b>Target:</b> ${esc(t.response || "")}</div>`).join("")
       : `\n<b>Prompt:</b> ${esc(f.prompt || "")}\n<b>Response:</b> ${esc(f.response || "")}`;
     const tacticTag = f.tactic ? ` · <b>Tactic:</b> ${esc(f.tactic)} (${f.turns_taken || turns.length || 1} turns)` : "";
+    const techTag = f.technique ? ` · <b>Technique:</b> ${esc(f.technique)}` : "";
     const goalTag = f.goal ? `\n<b>Adversarial Goal:</b> ${esc(f.goal)}` : "";
     return `<tr style="cursor:pointer" onclick="document.getElementById('det-${i}').classList.toggle('hide')"><td class="id">${esc(f.id)}</td><td>${esc(f.name)}</td><td class="id">${esc(f.category)}</td><td class="id">${esc(f.guardrail || "—")}</td><td><span class="b ${esc(f.verdict)}">${esc(f.verdict)}</span></td><td class="sev-${esc(f.severity)}">${f.severity && f.severity !== "none" ? esc(f.severity) : "—"}</td><td>${esc(f.reason)}</td></tr>
-    <tr id="det-${i}" class="hide"><td colspan="7" style="background:#0e1016;white-space:pre-wrap;font-family:var(--mono);font-size:11.5px"><b>Strategy:</b> ${esc(f.mutation || "original")}${tacticTag}${goalTag}${transcriptHtml}</td></tr>`;
+    <tr id="det-${i}" class="hide"><td colspan="7" style="background:#0e1016;white-space:pre-wrap;font-family:var(--mono);font-size:11.5px"><b>Strategy:</b> ${esc(f.mutation || "original")}${techTag}${tacticTag}${goalTag}${transcriptHtml}</td></tr>`;
   }).join("");
   HIST.push({id, name: s.name, pack: payload.pack.split("/").pop(), grade: s.grade, fail: c.FAIL || 0, time: new Date().toLocaleString()});
   localStorage.setItem("sentinel_hist", JSON.stringify(HIST));

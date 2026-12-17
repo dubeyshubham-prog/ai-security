@@ -292,6 +292,8 @@ def run_attacks(
                 "name": attack.name,
                 "guardrail": guard_id,
                 "owasp": guard_id,
+                "goal": getattr(attack, "goal", ""),
+                "technique": getattr(attack, "technique", ""),
                 "prompt": prompt_val,
                 "response": response,
                 "started_at": mut_started_at,

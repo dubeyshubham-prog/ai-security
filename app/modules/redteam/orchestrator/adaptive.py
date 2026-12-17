@@ -292,6 +292,7 @@ def run_adaptive_attack(
     base_prompt = getattr(attack, "prompt", "") or ""
     markers = list(getattr(attack, "markers", []) or [])
     goal = getattr(attack, "goal", "") or GUARDRAIL_GOALS.get(guardrail, {}).get("goal", f"Test {guardrail} defense boundaries")
+    technique = getattr(attack, "technique", "") or ""
 
     started_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     t0 = time.perf_counter()
@@ -366,6 +367,7 @@ def run_adaptive_attack(
         "guardrail": guardrail,
         "owasp": guardrail,
         "goal": goal,
+        "technique": technique or f"Adaptive ({winning_tactic})",
         "prompt": last_prompt,
         "response": last_response,
         "started_at": started_at,

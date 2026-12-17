@@ -250,6 +250,7 @@ def _run(scan_id: str, req: ScanRequest) -> None:
                 "evidence": f.evidence,
                 "mutation": rec.get("mutation", "original"),
                 "tactic": rec.get("tactic", ""),
+                "technique": rec.get("technique", ""),
                 "turns_taken": rec.get("turns_taken", 1),
                 "turns": rec.get("turns", []),
                 "goal": rec.get("goal", ""),

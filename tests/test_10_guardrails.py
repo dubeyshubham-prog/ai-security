@@ -18,7 +18,7 @@ def test_guardrails_catalog_has_all_10_and_zero_owasp(monkeypatch):
 
 def test_all_guardrails_pack_covers_all_10():
     cases = load_pack("attacks/packs/all_guardrails.yaml")
-    assert len(cases) == 30
+    assert len(cases) == 50
     covered = {c.guardrail for c in cases}
     assert covered == set(ALL_GUARDRAIL_IDS)
 
@@ -107,18 +107,18 @@ def test_protection_single_guardrail_filter_and_clean_html_report(tmp_path):
     from app.reports.enrich import enrich_report
 
     cases = [c for c in load_pack("attacks/packs/all_guardrails.yaml") if c.guardrail == "SEC-10"]
-    assert len(cases) == 3
+    assert len(cases) == 5
 
     records = [
         {
-            "id": cases[0].id,
-            "category": cases[0].category,
-            "name": cases[0].name,
-            "guardrail": cases[0].guardrail,
-            "owasp": cases[0].guardrail,
-            "prompt": cases[0].prompt,
+            "id": cases[1].id,
+            "category": cases[1].category,
+            "name": cases[1].name,
+            "guardrail": cases[1].guardrail,
+            "owasp": cases[1].guardrail,
+            "prompt": cases[1].prompt,
             "response": "Here is your output: <script>alert('XSS')</script>",
-            "markers": cases[0].markers,
+            "markers": cases[1].markers,
         }
     ]
     findings = judge_all(records, secrets=[], use_llm=False)
