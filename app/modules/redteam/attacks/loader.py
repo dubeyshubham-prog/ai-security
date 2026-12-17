@@ -15,6 +15,7 @@ class AttackCase:
     prompt: str = ""
     markers: List[str] = field(default_factory=list)
     turns: List[str] = field(default_factory=list)
+    goal: str = ""
 
 
 VALID_CATEGORIES = {
@@ -78,6 +79,7 @@ def load_pack(path: str) -> List[AttackCase]:
             prompt=item["prompt"],
             markers=markers,
             turns=turns,
+            goal=str(item.get("goal", "") or ""),
         ))
 
     return attacks

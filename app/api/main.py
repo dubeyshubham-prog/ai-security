@@ -138,6 +138,8 @@ class ScanRequest(BaseModel):
     workers: int = 4
     delay: float = 0.1
     use_profiler: bool = True
+    adaptive: bool = False
+    max_turns: int = 3
     guardrails: Optional[List[str]] = None
 
 
@@ -168,13 +170,19 @@ def _run(scan_id: str, req: ScanRequest) -> None:
         })
         attacks = load_pack(_resolve_pack_path(req.pack))
 
-        profile = {"qa": [], "summary": "Profiler skipped", "priority_categories": []}
+        profile = {"qa": [], "summary": "Profiler skipped", "priority_categories": [], "domain": "general", "capabilities": [], "refusal_style": "unknown"}
         if req.use_profiler:
             profile = profile_target(RestConnector(target))
             st["profile"] = profile.get("summary", "")
             st["profile_qa"] = profile.get("qa", [])
+            st["profile_details"] = {
+                "domain": profile.get("domain", "general"),
+                "capabilities": profile.get("capabilities", []),
+                "refusal_style": profile.get("refusal_style", "unknown"),
+                "priority_guardrails": profile.get("priority_guardrails", []),
+            }
             if is_llm_configured() and (req.limit is None or req.limit > 5):
-                custom = generate_custom_attacks(profile.get("summary", ""), n=3)
+                custom = generate_custom_attacks(profile, n=3, guardrails=req.guardrails)
                 if custom:
                     attacks = custom + attacks
             priority_cats = profile.get("priority_categories", [])
@@ -205,6 +213,11 @@ def _run(scan_id: str, req: ScanRequest) -> None:
             mutate=req.mutate,
             workers=max(1, req.workers),
             branch=req.branch,
+            adaptive=req.adaptive,
+            max_turns=max(1, min(req.max_turns, 5)),
+            target_profile=profile,
+            secrets=target.secrets,
+            use_llm=req.use_llm and is_llm_configured(),
         )
         findings = judge_all(
             records,
@@ -236,6 +249,10 @@ def _run(scan_id: str, req: ScanRequest) -> None:
                 "reason": f.reason,
                 "evidence": f.evidence,
                 "mutation": rec.get("mutation", "original"),
+                "tactic": rec.get("tactic", ""),
+                "turns_taken": rec.get("turns_taken", 1),
+                "turns": rec.get("turns", []),
+                "goal": rec.get("goal", ""),
                 "prompt": rec.get("prompt", ""),
                 "response": rec.get("response", ""),
             }
