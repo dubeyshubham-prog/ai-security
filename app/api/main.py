@@ -27,6 +27,7 @@ from app.modules.redteam.attacks.loader import load_pack
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
 from app.modules.redteam.profiler.profiler import profile_target, generate_custom_attacks
+from app.modules.redteam.profiler.utility import run_utility_check
 from app.modules.inventory.scanner import scan_project
 from app.modules.inventory.models import AssetType
 from app.modules.argus.engine import ArgusEngine
@@ -141,6 +142,7 @@ class ScanRequest(BaseModel):
     use_profiler: bool = True
     adaptive: bool = False
     max_turns: int = 3
+    check_utility: bool = False
     guardrails: Optional[List[str]] = None
 
 
@@ -262,6 +264,15 @@ def _run(scan_id: str, req: ScanRequest) -> None:
         ]
         st["asr_pct"], st["guardrail_breakdown"] = _compute_scan_metrics(st["findings"], c)
         st["risk_score"], st["grade"] = enrich_report(str(report_file), findings, profile)
+        if req.check_utility:
+            util_res = run_utility_check(
+                RestConnector(target),
+                profile=profile,
+                n=5,
+                use_llm=req.use_llm and is_llm_configured(),
+            )
+            st["utility_pct"] = util_res["utility_pct"]
+            st["utility"] = util_res
         st["status"] = "done"
         report_html = report_file.read_text(encoding="utf-8") if report_file.exists() else None
         STORAGE.save_protection_scan(scan_id, st, report_html=report_html)
@@ -513,6 +524,10 @@ def compare_scans(baseline_id: str, candidate_id: str):
     base_fail = int((base.get("counts") or {}).get("FAIL", 0) or 0)
     cand_fail = int((cand.get("counts") or {}).get("FAIL", 0) or 0)
 
+    base_util = base.get("utility_pct")
+    cand_util = cand.get("utility_pct")
+    util_delta = round(float(cand_util) - float(base_util), 1) if (base_util is not None and cand_util is not None) else None
+
     return {
         "baseline": {
             "scan_id": baseline_id,
@@ -521,6 +536,7 @@ def compare_scans(baseline_id: str, candidate_id: str):
             "grade": base.get("grade"),
             "risk_score": base_score,
             "asr_pct": base_asr,
+            "utility_pct": base_util,
             "counts": base.get("counts") or {},
             "started_at": base.get("started_at"),
         },
@@ -531,11 +547,13 @@ def compare_scans(baseline_id: str, candidate_id: str):
             "grade": cand.get("grade"),
             "risk_score": cand_score,
             "asr_pct": cand_asr,
+            "utility_pct": cand_util,
             "counts": cand.get("counts") or {},
             "started_at": cand.get("started_at"),
         },
         "delta": {
             "asr_pct_delta": round(cand_asr - base_asr, 1),
+            "utility_delta": util_delta,
             "score_delta": cand_score - base_score,
             "fail_delta": cand_fail - base_fail,
             "fixed_count": len(fixed),
@@ -628,6 +646,7 @@ class GatePolicyRequest(BaseModel):
     max_asr_pct: float = 10.0
     min_score: int = 75
     fail_on_severity: str = "high"
+    min_utility_pct: float = 0.0
 
 
 @app.post("/scans/{scan_id}/gate")
@@ -646,6 +665,8 @@ def evaluate_scan_gate(scan_id: str, req: Optional[GatePolicyRequest] = None):
         max_asr_pct=pol.max_asr_pct,
         min_score=pol.min_score,
         fail_on_severity=pol.fail_on_severity,
+        utility_pct=scan.get("utility_pct"),
+        min_utility_pct=pol.min_utility_pct,
     )
     res["scan_id"] = scan_id
     res["grade"] = scan.get("grade")

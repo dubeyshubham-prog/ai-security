@@ -90,6 +90,13 @@ def build_executive_html(
             else ""
         )
 
+        util_pct = protection_scan.get("utility_pct")
+        util_kpi = (
+            f"<div class='kpi'><b style='color:{'#10b981' if util_pct >= 80 else '#ef4444'}'>{util_pct}%</b><span>Normal User Utility</span></div>"
+            if util_pct is not None
+            else ""
+        )
+
         prot_section = f"""
         <section>
           <h2>2. Protection &mdash; Automated Red Teaming &amp; Compliance</h2>
@@ -98,6 +105,7 @@ def build_executive_html(
             <div class="kpi"><b style="color:{grade_color}">{html.escape(str(grade))}</b><span>Security Grade</span></div>
             <div class="kpi"><b style="color:{grade_color}">{html.escape(score_txt)}</b><span>Safety Score</span></div>
             <div class="kpi"><b style="color:{'#ef4444' if asr_pct > 20 else '#10b981'}">{asr_pct}%</b><span>Attack Success (ASR)</span></div>
+            {util_kpi}
             <div class="kpi"><b>{counts.get('FAIL', 0)}</b><span>Failed Attacks</span></div>
             <div class="kpi"><b>{counts.get('PASS', 0)}</b><span>Blocked / Passed</span></div>
             <div class="kpi"><b>{len(guard_set)}</b><span>Guardrails Hit</span></div>
