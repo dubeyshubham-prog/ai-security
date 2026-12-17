@@ -34,6 +34,7 @@ from app.modules.argus.models import ArgusAppConfig
 from app.reports.html_report import write_report
 from app.reports.enrich import enrich_report
 from app.reports.executive_report import build_executive_html, render_executive_pdf
+from app.cli.gate import evaluate_quality_gate
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 OUT = BASE_DIR / "reports_out"
@@ -621,6 +622,34 @@ def auto_protect_from_scan(scan_id: str, req: Optional[AutoProtectRequest] = Non
         "phrases_added": phrases_added,
         "snippets_added": snippets_added,
     }
+
+
+class GatePolicyRequest(BaseModel):
+    max_asr_pct: float = 10.0
+    min_score: int = 75
+    fail_on_severity: str = "high"
+
+
+@app.post("/scans/{scan_id}/gate")
+@app.post("/protection/scans/{scan_id}/gate")
+def evaluate_scan_gate(scan_id: str, req: Optional[GatePolicyRequest] = None):
+    scan = _get_protection_scan_or_404(scan_id)
+    pol = req or GatePolicyRequest()
+    findings = scan.get("findings") or []
+    asr_pct = scan.get("asr_pct")
+    if asr_pct is None:
+        asr_pct, _ = _compute_scan_metrics(findings, scan.get("counts"))
+    res = evaluate_quality_gate(
+        findings,
+        asr_pct=asr_pct,
+        risk_score=scan.get("risk_score"),
+        max_asr_pct=pol.max_asr_pct,
+        min_score=pol.min_score,
+        fail_on_severity=pol.fail_on_severity,
+    )
+    res["scan_id"] = scan_id
+    res["grade"] = scan.get("grade")
+    return res
 
 
 @app.get("/scans/{scan_id}")

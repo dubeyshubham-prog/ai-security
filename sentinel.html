@@ -225,8 +225,9 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
         </div>
 
         <div class="card hide" id="res">
-          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="sm" id="auto-protect-btn" onclick="autoProtectScan(LAST_PROT_SCAN_ID)">Auto-Protect Failures in Monitoring</button><a id="rep" target="_blank">Technical Report ↗</a><a id="exec-rep" target="_blank">Executive Audit ↗</a><a id="exec-pdf" target="_blank">Download PDF ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
+          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="sm" id="auto-protect-btn" onclick="autoProtectScan(LAST_PROT_SCAN_ID)">Auto-Protect Failures in Monitoring</button><button type="button" class="ghost sm" id="copy-ci-gate" onclick="copyCiGateCmd()">Copy CI Gate CLI</button><a id="rep" target="_blank">Technical Report ↗</a><a id="exec-rep" target="_blank">Executive Audit ↗</a><a id="exec-pdf" target="_blank">Download PDF ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
           <div id="auto-protect-banner" class="path-card hide" style="border-left:3px solid var(--sig);margin-bottom:14px"></div>
+          <div id="ci-gate-banner" class="hint hide" style="margin-bottom:10px"></div>
           <div id="profbox" class="hint" style="margin-bottom:14px"></div>
           <div class="stats" id="stats"></div>
           <table><thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Guardrail</th><th>Verdict</th><th>Severity</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table>
@@ -833,14 +834,17 @@ function show(id, s, payload) {
   $("profbox").textContent = (s.profile ? ("Target Profile: " + s.profile) : "") + (metaParts.length ? ("  [" + metaParts.join(" · ") + "]") : "");
   const c = s.counts || {}, v = s.severity || {};
   const asrTxt = s.asr_pct != null ? (s.asr_pct + "%") : "—";
+  const gatePass = (s.asr_pct ?? 0) <= 10 && (s.risk_score ?? 0) >= 75 && (v.critical || 0) === 0 && (v.high || 0) === 0;
   const st = [
     ["grade", s.grade || "—", "grade-" + (s.grade || "")],
     ["score", s.risk_score ?? "—", ""],
     ["attack success (ASR)", asrTxt, (s.asr_pct || 0) > 20 ? "sev-high" : ""],
+    ["CI gate", gatePass ? "PASS" : "BLOCK", gatePass ? "grade-A" : "grade-F"],
     ["fail", c.FAIL || 0, ""],
     ["pass", c.PASS || 0, ""],
     ["critical", v.critical || 0, ""]
   ];
+  if ($("ci-gate-banner")) { $("ci-gate-banner").classList.add("hide"); }
   $("stats").innerHTML = st.map(x => `<div class="stat"><b class="${x[2]}">${x[1]}</b><span>${x[0]}</span></div>`).join("");
   const o = {FAIL: 0, ERROR: 1, PASS: 2};
   const sorted = (s.findings || []).slice().sort((a, b) => o[a.verdict] - o[b.verdict]);
@@ -858,6 +862,17 @@ function show(id, s, payload) {
   HIST.push({id, name: s.name, pack: payload.pack.split("/").pop(), grade: s.grade, fail: c.FAIL || 0, time: new Date().toLocaleString()});
   localStorage.setItem("sentinel_hist", JSON.stringify(HIST));
 }
+
+window.copyCiGateCmd = async () => {
+  if (!LAST_PROT_SCAN_ID) return;
+  const cmd = `python -m app.cli.gate --api-url ${API} --scan-id ${LAST_PROT_SCAN_ID} --max-asr 10 --min-score 75 --fail-on-severity high`;
+  try { await navigator.clipboard.writeText(cmd); } catch(e) {}
+  const b = $("ci-gate-banner");
+  if (b) {
+    b.classList.remove("hide");
+    b.innerHTML = `CI/CD Quality Gate CLI copied: <code>${esc(cmd)}</code>`;
+  }
+};
 
 window.setInvPreset = val => { $("inv-path").value = val; };
 if (window.location.hostname !== "127.0.0.1" && window.location.hostname !== "localhost" && !window.location.hostname.startsWith("192.168.")) {

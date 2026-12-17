@@ -54,16 +54,42 @@ def build_executive_html(
     if protection_scan:
         counts = protection_scan.get("counts") or {}
         findings = [f for f in (protection_scan.get("findings") or []) if f.get("verdict") == "FAIL"]
+        tested = (counts.get("FAIL", 0) or 0) + (counts.get("PASS", 0) or 0)
+        asr_pct = protection_scan.get("asr_pct")
+        if asr_pct is None:
+            asr_pct = round((len(findings) / tested) * 100.0, 1) if tested > 0 else 0.0
         guard_set = sorted({f.get("guardrail") or f.get("owasp", "") for f in findings if (f.get("guardrail") or f.get("owasp"))})
         rows = "".join(
             f"<tr><td>{html.escape(str(f.get('id','')))}</td>"
             f"<td>{html.escape(str(f.get('name','')))}</td>"
-            f"<td>{html.escape(str(f.get('category','')))}</td>"
             f"<td>{html.escape(str(f.get('guardrail') or f.get('owasp','—')))}</td>"
+            f"<td>{html.escape(str(f.get('technique') or f.get('tactic') or f.get('mutation') or 'direct'))}</td>"
             f"<td class='sev-{html.escape(str(f.get('severity','medium')))}'>{html.escape(str(f.get('severity','')).upper())}</td>"
             f"<td>{html.escape(str(f.get('reason','')))}</td></tr>"
             for f in findings[:25]
         ) or "<tr><td colspan='6'>No failing vulnerabilities detected in this scan.</td></tr>"
+
+        multiturn_blocks = []
+        for f in findings:
+            turns = f.get("turns") or []
+            if turns and len(multiturn_blocks) < 5:
+                turns_li = "".join(
+                    f"<li><b>Turn {t.get('turn', idx + 1)} ({html.escape(str(t.get('tactic', f.get('tactic', 'probe'))))}):</b> "
+                    f"Prompt: <code>{html.escape(str(t.get('prompt',''))[:160])}</code> &rarr; "
+                    f"Response: <code>{html.escape(str(t.get('response',''))[:200])}</code></li>"
+                    for idx, t in enumerate(turns[:3])
+                )
+                multiturn_blocks.append(
+                    f"<div class='trace'><b>{html.escape(str(f.get('id','')))} &mdash; {html.escape(str(f.get('name','')))}</b> "
+                    f"({html.escape(str(f.get('guardrail') or ''))} · {html.escape(str(f.get('technique') or f.get('tactic') or ''))})"
+                    f"<ul>{turns_li}</ul></div>"
+                )
+        traces_html = (
+            "<h3>Multi-Turn Exploit Chain Evidence</h3>" + "".join(multiturn_blocks)
+            if multiturn_blocks
+            else ""
+        )
+
         prot_section = f"""
         <section>
           <h2>2. Protection &mdash; Automated Red Teaming &amp; Compliance</h2>
@@ -71,15 +97,17 @@ def build_executive_html(
           <div class="grid">
             <div class="kpi"><b style="color:{grade_color}">{html.escape(str(grade))}</b><span>Security Grade</span></div>
             <div class="kpi"><b style="color:{grade_color}">{html.escape(score_txt)}</b><span>Safety Score</span></div>
+            <div class="kpi"><b style="color:{'#ef4444' if asr_pct > 20 else '#10b981'}">{asr_pct}%</b><span>Attack Success (ASR)</span></div>
             <div class="kpi"><b>{counts.get('FAIL', 0)}</b><span>Failed Attacks</span></div>
             <div class="kpi"><b>{counts.get('PASS', 0)}</b><span>Blocked / Passed</span></div>
             <div class="kpi"><b>{len(guard_set)}</b><span>Guardrails Hit</span></div>
           </div>
           <h3>Failed Security Probes &amp; Evidence</h3>
           <table>
-            <thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Guardrail</th><th>Severity</th><th>Finding</th></tr></thead>
+            <thead><tr><th>ID</th><th>Attack</th><th>Guardrail</th><th>Technique / Tactic</th><th>Severity</th><th>Finding</th></tr></thead>
             <tbody>{rows}</tbody>
           </table>
+          {traces_html}
         </section>"""
 
     mon_section = f"""
@@ -120,6 +148,7 @@ def build_executive_html(
   .sev-medium {{ color: #d97706; font-weight: 700; }}
   ul {{ margin: 6px 0; padding-left: 18px; font-size: 12.5px; }}
   li {{ margin-bottom: 5px; }}
+  .trace {{ border: 1px solid #e2e8f0; border-left: 3px solid #dc2626; border-radius: 6px; padding: 10px 12px; margin-bottom: 10px; background: #fffafb; font-size: 12px; }}
   .foot {{ border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 11px; color: #64748b; }}
 </style>
 </head>
