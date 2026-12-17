@@ -223,16 +223,28 @@ a{color:var(--sig);text-decoration:none}a:hover{text-decoration:underline}
         </div>
 
         <div class="card hide" id="res">
-          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap"><a id="rep" target="_blank">Technical Report ↗</a><a id="exec-rep" target="_blank">Executive Audit ↗</a><a id="exec-pdf" target="_blank">Download PDF ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
+          <div class="resline"><b id="restitle">Results</b><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><button type="button" class="sm" id="auto-protect-btn" onclick="autoProtectScan(LAST_PROT_SCAN_ID)">Auto-Protect Failures in Monitoring</button><a id="rep" target="_blank">Technical Report ↗</a><a id="exec-rep" target="_blank">Executive Audit ↗</a><a id="exec-pdf" target="_blank">Download PDF ↗</a><button class="ghost sm" id="newscan">New scan</button></div></div>
+          <div id="auto-protect-banner" class="path-card hide" style="border-left:3px solid var(--sig);margin-bottom:14px"></div>
           <div id="profbox" class="hint" style="margin-bottom:14px"></div>
           <div class="stats" id="stats"></div>
           <table><thead><tr><th>ID</th><th>Attack</th><th>Category</th><th>Guardrail</th><th>Verdict</th><th>Severity</th><th>Reason</th></tr></thead><tbody id="rows"></tbody></table>
         </div>
       </div>
 
-      <!-- HISTORY VIEW -->
+      <!-- HISTORY & REGRESSION COMPARE VIEW -->
       <div id="view-history" class="hide">
-        <div class="sub">Every Protection scan run in this browser session.</div>
+        <div class="sub">Track Protection scan history, Attack Success Rate (ASR %), A/B model/prompt regression comparisons, and 1-click Monitoring hardening.</div>
+        <div class="card" id="cmp-card">
+          <div class="resline">
+            <h2 style="margin:0">Model / Guardrail Regression Compare (A/B ASR Diff)</h2>
+            <button type="button" class="sm" id="cmp-run" onclick="runScanCompare()">Compare Scans</button>
+          </div>
+          <div class="row">
+            <div><label>Baseline Scan (Before)</label><select id="cmp-base"></select></div>
+            <div><label>Candidate Scan (After)</label><select id="cmp-cand"></select></div>
+          </div>
+          <div id="cmp-out" class="hide" style="margin-top:14px"></div>
+        </div>
         <div class="card" id="hist-card"><div class="empty">No scans yet — run one from Protection.</div></div>
       </div>
 
@@ -498,6 +510,7 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 let HIST = [];
 try { HIST = JSON.parse(localStorage.getItem("sentinel_hist") || "[]"); } catch(e) {}
 let LAST_INV_DATA = null;
+let LAST_PROT_SCAN_ID = null;
 let invNetwork = null;
 let GUARDRAILS_CATALOG = [];
 let SELECTED_PROT_GUARDRAILS = [];
@@ -582,18 +595,99 @@ async function renderHist() {
     if (r.ok) rows = await r.json();
   } catch(e) {}
   if (!rows.length && HIST.length) {
-    rows = HIST.slice().reverse().map(h => ({scan_id: h.id, name: h.name, pack: h.pack, grade: h.grade, counts: {FAIL: h.fail}, started_at: h.time}));
+    rows = HIST.slice().reverse().map(h => ({scan_id: h.id, name: h.name, pack: h.pack, grade: h.grade, counts: {FAIL: h.fail}, asr_pct: null, started_at: h.time}));
+  }
+  const doneRows = rows.filter(r => !r.status || r.status === "done");
+  if ($("cmp-base") && $("cmp-cand")) {
+    const opts = doneRows.map(h => {
+      const sid = h.scan_id || h.id;
+      const pk = (h.pack || "").split("/").pop() || "pack";
+      const asr = h.asr_pct != null ? ` · ASR ${h.asr_pct}%` : "";
+      return `<option value="${esc(sid)}">${esc(h.name)} (${esc(pk)} · Grade ${esc(h.grade || "—")}${asr}) [${esc(sid)}]</option>`;
+    }).join("");
+    $("cmp-base").innerHTML = opts || '<option value="">No completed scans</option>';
+    $("cmp-cand").innerHTML = opts || '<option value="">No completed scans</option>';
+    if (doneRows.length >= 2) {
+      $("cmp-cand").selectedIndex = 0;
+      $("cmp-base").selectedIndex = 1;
+    }
   }
   if (!rows.length) { el.innerHTML = '<div class="empty">No scans yet — run one from Protection.</div>'; return; }
-  el.innerHTML = '<table><thead><tr><th>Agent</th><th>Pack</th><th>Grade</th><th>Fail</th><th>Time</th><th></th></tr></thead><tbody>' +
+  el.innerHTML = '<table><thead><tr><th>Agent</th><th>Pack</th><th>Grade</th><th>ASR %</th><th>Fail</th><th>Time</th><th></th></tr></thead><tbody>' +
     rows.map(h => {
+      const sid = h.scan_id || h.id;
       const failCnt = h.counts ? (h.counts.FAIL || 0) : (h.fail || 0);
       const packName = (h.pack || "").split("/").pop() || "—";
+      const asrTxt = h.asr_pct != null ? `${h.asr_pct}%` : "—";
       const timeTxt = (h.started_at || h.time || "").replace("T", " ").slice(0, 19);
-      return `<tr><td>${esc(h.name)}</td><td class="id">${esc(packName)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td>${failCnt}</td><td class="id">${esc(timeTxt)}</td><td style="white-space:nowrap"><a href="${API}/scans/${h.scan_id || h.id}/report" target="_blank">report ↗</a> · <a href="${API}/reports/executive?protection_id=${h.scan_id || h.id}" target="_blank">audit ↗</a></td></tr>`;
+      return `<tr><td>${esc(h.name)}</td><td class="id">${esc(packName)}</td><td class="grade-${esc(h.grade)}">${esc(h.grade || "—")}</td><td class="id">${esc(asrTxt)}</td><td>${failCnt}</td><td class="id">${esc(timeTxt)}</td><td style="white-space:nowrap"><a href="#" onclick="event.preventDefault();autoProtectScan('${esc(sid)}', true)">protect ↗</a> · <a href="${API}/scans/${sid}/report" target="_blank">report ↗</a> · <a href="${API}/reports/executive?protection_id=${sid}" target="_blank">audit ↗</a></td></tr>`;
     }).join("") +
     '</tbody></table>';
 }
+
+window.runScanCompare = async () => {
+  const baseId = $("cmp-base")?.value;
+  const candId = $("cmp-cand")?.value;
+  const out = $("cmp-out");
+  if (!baseId || !candId) return;
+  out.classList.remove("hide");
+  out.innerHTML = '<div class="hint">Comparing scans…</div>';
+  try {
+    const r = await fetch(`${API}/scans/compare?baseline_id=${encodeURIComponent(baseId)}&candidate_id=${encodeURIComponent(candId)}`, {credentials: "same-origin"});
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Comparison failed");
+    const dl = d.delta || {};
+    const asrDelta = dl.asr_pct_delta || 0;
+    const scoreDelta = dl.score_delta || 0;
+    const asrCls = asrDelta < 0 ? "PASS" : asrDelta > 0 ? "FAIL" : "ERROR";
+    const scCls = scoreDelta > 0 ? "PASS" : scoreDelta < 0 ? "FAIL" : "ERROR";
+    const rowsHtml = (d.guardrail_deltas || []).map(g => {
+      const gCls = g.asr_delta_pct < 0 ? "sev-low" : g.asr_delta_pct > 0 ? "sev-high" : "id";
+      const sign = g.asr_delta_pct > 0 ? "+" : "";
+      return `<tr><td class="id">${esc(g.guardrail_id)}</td><td>${esc(g.name)}</td><td class="id">${g.baseline_asr_pct}% (${g.baseline_fail} fail)</td><td class="id">${g.candidate_asr_pct}% (${g.candidate_fail} fail)</td><td class="${gCls}"><b>${sign}${g.asr_delta_pct}%</b></td></tr>`;
+    }).join("") || '<tr><td colspan="5" class="empty">No guardrail data</td></tr>';
+    out.innerHTML = `
+      <div class="stats">
+        <div class="stat"><b>${d.baseline.asr_pct}% → ${d.candidate.asr_pct}%</b><span>ASR % (<span class="${asrCls}">${asrDelta > 0 ? "+" : ""}${asrDelta}%</span>)</span></div>
+        <div class="stat"><b>${d.baseline.risk_score} → ${d.candidate.risk_score}</b><span>Safety Score (<span class="${scCls}">${scoreDelta > 0 ? "+" : ""}${scoreDelta}</span>)</span></div>
+        <div class="stat"><b class="sev-low">${dl.fixed_count || 0}</b><span>Fixed Attacks</span></div>
+        <div class="stat"><b class="${(dl.regressed_count || 0) > 0 ? "sev-high" : "id"}">${dl.regressed_count || 0}</b><span>Regressions</span></div>
+      </div>
+      <table><thead><tr><th>Guardrail</th><th>Pillar</th><th>Baseline ASR</th><th>Candidate ASR</th><th>Delta</th></tr></thead><tbody>${rowsHtml}</tbody></table>
+    `;
+  } catch(e) {
+    out.innerHTML = `<div style="color:var(--bad);font-size:12px">${esc(e.message)}</div>`;
+  }
+};
+
+window.autoProtectScan = async (scanId, switchToMon) => {
+  if (!scanId) return;
+  const banner = $("auto-protect-banner");
+  try {
+    const r = await fetch(`${API}/scans/${encodeURIComponent(scanId)}/auto-protect`, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({})
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || "Auto-protect failed");
+    const msg = `Synced Protection → Monitoring for <b>${esc(d.app_name)}</b> (${esc(d.app_id)}): enforced ${d.failed_guardrails.length ? esc(d.failed_guardrails.join(", ")) : "all guardrails"}, added ${d.secrets_added.length} secret(s), ${d.phrases_added.length} blocked marker(s).`;
+    if (banner && !switchToMon) {
+      banner.classList.remove("hide");
+      banner.innerHTML = `<div>${msg} <a href="#" onclick="event.preventDefault();switchView('argus')">Open Monitoring ↗</a></div>`;
+    }
+    refreshArgus();
+    if (switchToMon) {
+      switchView("argus");
+    }
+  } catch(e) {
+    if (banner) {
+      banner.classList.remove("hide");
+      banner.innerHTML = `<span style="color:var(--bad)">${esc(e.message)}</span>`;
+    }
+  }
+};
 
 function fail(m) { $("msg").textContent = m; $("go").disabled = false; }
 
@@ -718,9 +812,11 @@ async function poll(id, payload, term, lastDone) {
 }
 
 function show(id, s, payload) {
+  LAST_PROT_SCAN_ID = id;
   $("go").disabled = false;
   $("run").classList.add("hide");
   $("res").classList.remove("hide");
+  if ($("auto-protect-banner")) $("auto-protect-banner").classList.add("hide");
   $("restitle").textContent = "Results — " + s.name;
   $("rep").href = API + "/scans/" + id + "/report";
   const invQ = LAST_INV_DATA?.scan_id ? `&inventory_id=${encodeURIComponent(LAST_INV_DATA.scan_id)}` : "";
@@ -728,12 +824,13 @@ function show(id, s, payload) {
   $("exec-pdf").href = `${API}/reports/executive?protection_id=${encodeURIComponent(id)}${invQ}&format=pdf`;
   $("profbox").textContent = s.profile ? ("Target Profile: " + s.profile) : "";
   const c = s.counts || {}, v = s.severity || {};
+  const asrTxt = s.asr_pct != null ? (s.asr_pct + "%") : "—";
   const st = [
     ["grade", s.grade || "—", "grade-" + (s.grade || "")],
     ["score", s.risk_score ?? "—", ""],
+    ["attack success (ASR)", asrTxt, (s.asr_pct || 0) > 20 ? "sev-high" : ""],
     ["fail", c.FAIL || 0, ""],
     ["pass", c.PASS || 0, ""],
-    ["error", c.ERROR || 0, ""],
     ["critical", v.critical || 0, ""]
   ];
   $("stats").innerHTML = st.map(x => `<div class="stat"><b class="${x[2]}">${x[1]}</b><span>${x[0]}</span></div>`).join("");

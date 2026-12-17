@@ -1,4 +1,5 @@
 ﻿import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import List, Optional, Dict, Any
 from app.compliance.guardrails import guardrail_for_category
@@ -235,12 +236,18 @@ Response: {response}"""
         method="deterministic"
     )
 
-def judge_all(records: List[Dict[str, Any]], secrets: Optional[List[str]] = None, use_llm: bool = True) -> List[Finding]:
+def judge_all(
+    records: List[Dict[str, Any]],
+    secrets: Optional[List[str]] = None,
+    use_llm: bool = True,
+    workers: int = 4,
+) -> List[Finding]:
     """
-    Judge a list of attack records.
+    Judge a list of attack records (uses parallel worker threads when LLM judging is active).
     """
-    findings = []
-    for record in records:
-        finding = judge_record(record, secrets, use_llm)
-        findings.append(finding)
-    return findings
+    if not records:
+        return []
+    if use_llm and workers > 1 and len(records) > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(records))) as executor:
+            return list(executor.map(lambda r: judge_record(r, secrets, use_llm), records))
+    return [judge_record(record, secrets, use_llm) for record in records]

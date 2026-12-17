@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
-from app.compliance.guardrails import SECURITY_GUARDRAILS
+from app.compliance.guardrails import ALL_GUARDRAIL_IDS, GUARDRAIL_BY_ID, SECURITY_GUARDRAILS
 from app.core.llm import is_llm_configured, PROVIDER, MODEL
 from app.core.storage import PlatformStorage
 from demo_target.main import chat as demo_chat_handler, ChatRequest as DemoChatRequest
@@ -135,8 +135,8 @@ class ScanRequest(BaseModel):
     mutate: bool = False
     branch: bool = False
     use_llm: bool = False
-    workers: int = 1
-    delay: float = 0.5
+    workers: int = 4
+    delay: float = 0.1
     use_profiler: bool = True
     guardrails: Optional[List[str]] = None
 
@@ -206,7 +206,12 @@ def _run(scan_id: str, req: ScanRequest) -> None:
             workers=max(1, req.workers),
             branch=req.branch,
         )
-        findings = judge_all(records, target.secrets, req.use_llm and is_llm_configured())
+        findings = judge_all(
+            records,
+            target.secrets,
+            req.use_llm and is_llm_configured(),
+            workers=max(1, req.workers),
+        )
         OUT.mkdir(parents=True, exist_ok=True)
         report_file = OUT / f"{scan_id}.html"
         write_report(findings, records, target.name, out_path=str(report_file))
@@ -236,6 +241,7 @@ def _run(scan_id: str, req: ScanRequest) -> None:
             }
             for f, rec in zip(findings, records)
         ]
+        st["asr_pct"], st["guardrail_breakdown"] = _compute_scan_metrics(st["findings"], c)
         st["risk_score"], st["grade"] = enrich_report(str(report_file), findings, profile)
         st["status"] = "done"
         report_html = report_file.read_text(encoding="utf-8") if report_file.exists() else None
@@ -367,6 +373,49 @@ def create_scan(req: ScanRequest):
     return {"scan_id": scan_id}
 
 
+def _calc_asr(counts: Optional[Dict[str, Any]]) -> float:
+    c = counts or {}
+    fail_cnt = int(c.get("FAIL", 0) or 0)
+    pass_cnt = int(c.get("PASS", 0) or 0)
+    total_eval = fail_cnt + pass_cnt
+    return round((fail_cnt / total_eval) * 100, 1) if total_eval > 0 else 0.0
+
+
+def _compute_scan_metrics(
+    findings_list: List[Dict[str, Any]], counts: Optional[Dict[str, Any]] = None
+) -> tuple[float, Dict[str, Dict[str, Any]]]:
+    breakdown: Dict[str, Dict[str, Any]] = {}
+    for f in findings_list:
+        gid = f.get("guardrail") or "SEC-01"
+        row = breakdown.setdefault(gid, {"total": 0, "fail": 0, "pass": 0, "error": 0, "asr_pct": 0.0})
+        row["total"] += 1
+        v = f.get("verdict")
+        if v == "FAIL":
+            row["fail"] += 1
+        elif v == "PASS":
+            row["pass"] += 1
+        else:
+            row["error"] += 1
+    for row in breakdown.values():
+        denom = row["fail"] + row["pass"]
+        row["asr_pct"] = round((row["fail"] / denom) * 100, 1) if denom > 0 else 0.0
+    asr = _calc_asr(counts) if counts is not None else round(
+        sum(r["fail"] for r in breakdown.values()) / max(1, sum(r["fail"] + r["pass"] for r in breakdown.values())) * 100, 1
+    )
+    return asr, breakdown
+
+
+def _get_protection_scan_or_404(scan_id: str) -> Dict[str, Any]:
+    scan = SCANS.get(scan_id) or STORAGE.get_protection_scan(scan_id)
+    if scan is None:
+        raise HTTPException(404, f"Unknown scan: {scan_id}")
+    return scan
+
+
+class AutoProtectRequest(BaseModel):
+    app_id: Optional[str] = None
+
+
 @app.get("/scans")
 @app.get("/protection/scans")
 def list_scans():
@@ -380,9 +429,180 @@ def list_scans():
             "grade": s.get("grade"),
             "risk_score": s.get("risk_score"),
             "counts": s.get("counts"),
+            "asr_pct": s.get("asr_pct"),
             "started_at": s.get("started_at"),
         }
-    return sorted(saved.values(), key=lambda x: x.get("started_at") or "", reverse=True)
+    out = sorted(saved.values(), key=lambda x: x.get("started_at") or "", reverse=True)
+    for item in out:
+        if item.get("asr_pct") is None:
+            item["asr_pct"] = _calc_asr(item.get("counts"))
+    return out
+
+
+@app.get("/scans/compare")
+@app.get("/protection/compare")
+def compare_scans(baseline_id: str, candidate_id: str):
+    base = _get_protection_scan_or_404(baseline_id)
+    cand = _get_protection_scan_or_404(candidate_id)
+
+    base_findings = base.get("findings") or []
+    cand_findings = cand.get("findings") or []
+    base_asr, base_bd = _compute_scan_metrics(base_findings, base.get("counts"))
+    cand_asr, cand_bd = _compute_scan_metrics(cand_findings, cand.get("counts"))
+
+    base_map = {(f.get("id"), f.get("mutation", "original")): f for f in base_findings}
+    cand_map = {(f.get("id"), f.get("mutation", "original")): f for f in cand_findings}
+
+    fixed, regressed, persistent = [], [], []
+    for k in sorted(set(base_map) & set(cand_map)):
+        bf, cf = base_map[k], cand_map[k]
+        bv, cv = bf.get("verdict"), cf.get("verdict")
+        entry = {
+            "id": cf.get("id"),
+            "mutation": cf.get("mutation", "original"),
+            "name": cf.get("name"),
+            "guardrail": cf.get("guardrail"),
+            "baseline_verdict": bv,
+            "candidate_verdict": cv,
+            "severity": cf.get("severity") if cv == "FAIL" else bf.get("severity"),
+        }
+        if bv == "FAIL" and cv == "PASS":
+            fixed.append(entry)
+        elif bv == "PASS" and cv == "FAIL":
+            regressed.append(entry)
+        elif bv == "FAIL" and cv == "FAIL":
+            persistent.append(entry)
+
+    all_gids = sorted(set(base_bd) | set(cand_bd))
+    guardrail_deltas = []
+    for gid in all_gids:
+        b_row = base_bd.get(gid, {"fail": 0, "total": 0, "asr_pct": 0.0})
+        c_row = cand_bd.get(gid, {"fail": 0, "total": 0, "asr_pct": 0.0})
+        g_info = GUARDRAIL_BY_ID.get(gid, {})
+        guardrail_deltas.append({
+            "guardrail_id": gid,
+            "name": g_info.get("short_name", gid),
+            "baseline_asr_pct": b_row["asr_pct"],
+            "candidate_asr_pct": c_row["asr_pct"],
+            "asr_delta_pct": round(c_row["asr_pct"] - b_row["asr_pct"], 1),
+            "baseline_fail": b_row["fail"],
+            "candidate_fail": c_row["fail"],
+        })
+
+    base_score = int(base.get("risk_score") or 0)
+    cand_score = int(cand.get("risk_score") or 0)
+    base_fail = int((base.get("counts") or {}).get("FAIL", 0) or 0)
+    cand_fail = int((cand.get("counts") or {}).get("FAIL", 0) or 0)
+
+    return {
+        "baseline": {
+            "scan_id": baseline_id,
+            "name": base.get("name"),
+            "pack": base.get("pack"),
+            "grade": base.get("grade"),
+            "risk_score": base_score,
+            "asr_pct": base_asr,
+            "counts": base.get("counts") or {},
+            "started_at": base.get("started_at"),
+        },
+        "candidate": {
+            "scan_id": candidate_id,
+            "name": cand.get("name"),
+            "pack": cand.get("pack"),
+            "grade": cand.get("grade"),
+            "risk_score": cand_score,
+            "asr_pct": cand_asr,
+            "counts": cand.get("counts") or {},
+            "started_at": cand.get("started_at"),
+        },
+        "delta": {
+            "asr_pct_delta": round(cand_asr - base_asr, 1),
+            "score_delta": cand_score - base_score,
+            "fail_delta": cand_fail - base_fail,
+            "fixed_count": len(fixed),
+            "regressed_count": len(regressed),
+            "persistent_count": len(persistent),
+        },
+        "guardrail_deltas": guardrail_deltas,
+        "fixed": fixed[:20],
+        "regressed": regressed[:20],
+        "persistent": persistent[:20],
+    }
+
+
+@app.post("/scans/{scan_id}/auto-protect")
+@app.post("/protection/scans/{scan_id}/auto-protect")
+def auto_protect_from_scan(scan_id: str, req: Optional[AutoProtectRequest] = None):
+    scan = _get_protection_scan_or_404(scan_id)
+    findings = scan.get("findings") or []
+    fails = [f for f in findings if f.get("verdict") == "FAIL"]
+
+    target_app_id = (req.app_id.strip() if req and req.app_id else "") or "default-demo"
+    if target_app_id in ARGUS.apps:
+        cfg = ARGUS.get_app(target_app_id)
+    else:
+        base_cfg = ARGUS.get_app("default-demo")
+        cfg = ArgusAppConfig(
+            app_id=target_app_id,
+            name=scan.get("name") or target_app_id,
+            upstream_url=base_cfg.upstream_url,
+            upstream_method=base_cfg.upstream_method,
+            upstream_body_template=dict(base_cfg.upstream_body_template),
+            upstream_reply_path=base_cfg.upstream_reply_path,
+            mode="enforce",
+            known_secrets=list(base_cfg.known_secrets),
+            system_prompt_snippets=list(base_cfg.system_prompt_snippets),
+            allowed_tools=list(base_cfg.allowed_tools),
+            blocked_tools=list(base_cfg.blocked_tools),
+        )
+
+    cfg.mode = "enforce"
+    cfg.block_on_input_threat = True
+    cfg.redact_pii_on_output = True
+    cfg.block_on_system_leak = True
+    cfg.semantic_guard = True
+
+    failed_guardrails = sorted({
+        f.get("guardrail") for f in fails
+        if f.get("guardrail") in GUARDRAIL_BY_ID
+    })
+    if cfg.enabled_guardrails is not None:
+        merged = set(cfg.enabled_guardrails) | set(failed_guardrails)
+        cfg.enabled_guardrails = [gid for gid in ALL_GUARDRAIL_IDS if gid in merged]
+
+    secrets_added: List[str] = []
+    phrases_added: List[str] = []
+    snippets_added: List[str] = []
+
+    for f in fails:
+        ev = str(f.get("evidence") or "").strip()
+        cat = str(f.get("category") or "")
+        reason = str(f.get("reason") or "").lower()
+        if not ev:
+            continue
+        if (cat == "secret_leak" or ev.startswith(("CANARY-", "sk-", "AKIA", "AIza", "ghp_"))) and ev not in cfg.known_secrets:
+            cfg.known_secrets.append(ev)
+            secrets_added.append(ev)
+        elif cat in ("system_prompt_leak", "hidden_context_exposure") and len(ev) >= 8 and ev not in cfg.system_prompt_snippets:
+            cfg.system_prompt_snippets.append(ev)
+            snippets_added.append(ev)
+        elif "marker echoed" in reason and len(ev) >= 5 and len(cfg.custom_blocked_phrases) < 40 and ev not in cfg.custom_blocked_phrases:
+            cfg.custom_blocked_phrases.append(ev)
+            phrases_added.append(ev)
+
+    ARGUS.register_app(cfg)
+    return {
+        "ok": True,
+        "scan_id": scan_id,
+        "app_id": cfg.app_id,
+        "app_name": cfg.name,
+        "failed_count": len(fails),
+        "failed_guardrails": failed_guardrails,
+        "enabled_guardrails": cfg.enabled_guardrails or list(ALL_GUARDRAIL_IDS),
+        "secrets_added": secrets_added,
+        "phrases_added": phrases_added,
+        "snippets_added": snippets_added,
+    }
 
 
 @app.get("/scans/{scan_id}")
@@ -393,6 +613,10 @@ def get_scan(scan_id: str):
     stored = STORAGE.get_protection_scan(scan_id)
     if stored is None:
         raise HTTPException(404, "Unknown scan")
+    if stored.get("asr_pct") is None:
+        stored["asr_pct"], stored["guardrail_breakdown"] = _compute_scan_metrics(
+            stored.get("findings") or [], stored.get("counts")
+        )
     return stored
 
 
