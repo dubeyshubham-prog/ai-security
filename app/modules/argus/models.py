@@ -26,6 +26,17 @@ class ArgusAppConfig:
     enabled_guardrails: Optional[List[str]] = None  # None = all 10 guardrails active (SEC-01..SEC-10)
     max_input_chars: int = 8000
     max_requests_per_session: int = 60
+    enforce_rule_of_two: bool = True
+    allowed_egress_domains: List[str] = field(default_factory=list)
+    high_risk_egress_tools: List[str] = field(default_factory=lambda: [
+        "send_email", "http_post", "webhook_push", "slack_send",
+        "upload_file", "db_write", "delete_record", "update_record",
+        "create_pr", "git_push",
+    ])
+    sensitive_data_tools: List[str] = field(default_factory=lambda: [
+        "read_db", "query_sql", "get_customer", "get_order_status",
+        "read_secret", "search_private_kb", "fetch_user_pii",
+    ])
 
 
 @dataclass
@@ -42,12 +53,15 @@ class ThreatSignal:
 
 @dataclass
 class SecurityDecision:
-    action: str  # ALLOW | BLOCK | REDACT | FLAG
+    action: str  # ALLOW | BLOCK | REDACT | FLAG | ESCALATE
     risk_score: int
     signals: List[ThreatSignal] = field(default_factory=list)
     sanitized_text: str = ""
     block_reason: str = ""
     allowed: bool = True
+    provenance: Dict[str, Any] = field(default_factory=dict)
+    approval_id: str = ""
+    sanitized_attachments: Optional[List[Dict[str, Any]]] = None
 
 
 @dataclass
@@ -59,7 +73,7 @@ class SecurityEvent:
     session_id: str
     user_id: str
     user_role: str
-    stage: str          # input | output | tool | proxy
+    stage: str          # input | output | tool | proxy | retrieved_chunk | tool_output | memory_write | reasoning_trace | tool_manifest
     action: str         # ALLOW | BLOCK | REDACT | FLAG
     risk_score: int
     latency_ms: float
@@ -80,3 +94,20 @@ class SecurityAlert:
     description: str
     session_id: str
     event_id: str
+
+
+@dataclass
+class ApprovalItem:
+    approval_id: str
+    timestamp: str
+    app_id: str
+    session_id: str
+    user_id: str
+    tool_name: str
+    exact_preview: str
+    sanitized_arguments: str
+    taint_legs: Dict[str, Any] = field(default_factory=dict)
+    reason: str = ""
+    status: str = "PENDING"  # PENDING | APPROVED | REJECTED | CONSUMED
+    decided_at: str = ""
+    reviewer: str = ""

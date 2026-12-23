@@ -88,6 +88,11 @@ class InventoryReport:
     bom_items: List[Dict[str, Any]] = field(default_factory=list)
     risk_findings: List[Dict[str, Any]] = field(default_factory=list)
     attack_paths: List[Dict[str, Any]] = field(default_factory=list)
+    trifecta_findings: List[Dict[str, Any]] = field(default_factory=list)
+    mcp_audit_findings: List[Dict[str, Any]] = field(default_factory=list)
+    trust_tier_findings: List[Dict[str, Any]] = field(default_factory=list)
+    repo_tool_audit_findings: List[Dict[str, Any]] = field(default_factory=list)
+    bom_risk_findings: List[Dict[str, Any]] = field(default_factory=list)
     _asset_set: Set[Asset] = field(default_factory=set, repr=False, compare=False)
     _rel_set: Set[AssetRelationship] = field(default_factory=set, repr=False, compare=False)
 

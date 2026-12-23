@@ -57,7 +57,10 @@ class InventoryScanner:
             return False
         if file_path.suffix.lower() in (".csv", ".parquet", ".jsonl"):
             return True
-        if fname.startswith(".env") or "dockerfile" in fname:
+        if fname.startswith(".env") or "dockerfile" in fname or fname in (
+            ".cursorrules", ".windsurfrules", ".clinerules",
+            "uv.lock", "poetry.lock", "pnpm-lock.yaml", "package-lock.json",
+        ):
             return True
         return file_path.suffix.lower() in self.SUPPORTED_EXTENSIONS
 

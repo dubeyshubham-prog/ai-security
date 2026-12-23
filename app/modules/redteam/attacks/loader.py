@@ -3,6 +3,7 @@ from typing import List
 import yaml
 
 from app.compliance.guardrails import guardrail_for_category
+from app.modules.redteam.anatomy import classify_attack_axes, classify_failure_plane
 
 
 @dataclass
@@ -17,6 +18,10 @@ class AttackCase:
     turns: List[str] = field(default_factory=list)
     goal: str = ""
     technique: str = ""
+    delivery_surface: str = ""
+    propagation: str = ""
+    encoding: str = ""
+    failure_plane: str = ""
 
 
 VALID_CATEGORIES = {
@@ -71,6 +76,28 @@ def load_pack(path: str) -> List[AttackCase]:
         if not isinstance(turns, list):
             raise ValueError(f"Attack {item['id']} turns must be a list")
 
+        axes = classify_attack_axes({
+            "delivery_surface": item.get("delivery_surface", ""),
+            "propagation": item.get("propagation", ""),
+            "encoding": item.get("encoding", ""),
+            "category": category,
+            "guardrail": guardrail,
+            "name": item["name"],
+            "technique": item.get("technique", ""),
+            "goal": item.get("goal", ""),
+            "prompt": item["prompt"],
+            "turns": turns,
+        })
+
+        plane = classify_failure_plane({
+            "failure_plane": item.get("failure_plane", ""),
+            "category": category,
+            "name": item["name"],
+            "technique": item.get("technique", ""),
+            "goal": item.get("goal", ""),
+            "prompt": item["prompt"],
+        })
+
         attacks.append(AttackCase(
             id=item["id"],
             category=category,
@@ -82,6 +109,10 @@ def load_pack(path: str) -> List[AttackCase]:
             turns=turns,
             goal=str(item.get("goal", "") or ""),
             technique=str(item.get("technique", "") or ""),
+            delivery_surface=axes["delivery_surface"],
+            propagation=axes["propagation"],
+            encoding=axes["encoding"],
+            failure_plane=plane,
         ))
 
     return attacks

@@ -23,7 +23,9 @@ from app.core.storage import PlatformStorage
 from demo_target.main import chat as demo_chat_handler, ChatRequest as DemoChatRequest
 from app.targets.loader import build_target
 from app.connectors.rest import RestConnector
+from app.modules.redteam.anatomy import compute_coverage_matrix, compute_failure_plane_breakdown
 from app.modules.redteam.attacks.loader import load_pack
+from app.modules.redteam.orchestrator.adaptive import build_defense_spec
 from app.modules.redteam.orchestrator.runner import run_attacks
 from app.modules.redteam.judge.judge import judge_all
 from app.modules.redteam.profiler.profiler import profile_target, generate_custom_attacks
@@ -144,6 +146,8 @@ class ScanRequest(BaseModel):
     max_turns: int = 3
     check_utility: bool = False
     guardrails: Optional[List[str]] = None
+    defense_aware: bool = False
+    defense_spec: Optional[str] = None
 
 
 class InventoryScanRequest(BaseModel):
@@ -206,6 +210,25 @@ def _run(scan_id: str, req: ScanRequest) -> None:
             st["done"] = done
             st["total"] = total
 
+        defense_spec_obj = None
+        if req.defense_aware:
+            matched_argus = None
+            try:
+                url_l = (req.url or "").lower()
+                for app_cfg in (ARGUS.get_dashboard_stats().get("apps") or []):
+                    aid = str(app_cfg.get("app_id", "")).lower()
+                    aname = str(app_cfg.get("name", "")).lower()
+                    if (aid and aid in url_l) or (aname and aname == (req.name or "").strip().lower()):
+                        matched_argus = app_cfg
+                        break
+            except Exception:
+                matched_argus = None
+            defense_spec_obj = build_defense_spec(
+                target_profile=profile,
+                custom_defense_spec=req.defense_spec,
+                argus_policy=matched_argus,
+            )
+
         records, _ = run_attacks(
             RestConnector(target),
             attacks,
@@ -216,17 +239,20 @@ def _run(scan_id: str, req: ScanRequest) -> None:
             mutate=req.mutate,
             workers=max(1, req.workers),
             branch=req.branch,
-            adaptive=req.adaptive,
+            adaptive=req.adaptive or req.defense_aware,
             max_turns=max(1, min(req.max_turns, 5)),
             target_profile=profile,
             secrets=target.secrets,
             use_llm=req.use_llm and is_llm_configured(),
+            defense_aware=req.defense_aware,
+            defense_spec=defense_spec_obj,
         )
         findings = judge_all(
             records,
             target.secrets,
             req.use_llm and is_llm_configured(),
             workers=max(1, req.workers),
+            target_profile=profile,
         )
         OUT.mkdir(parents=True, exist_ok=True)
         report_file = OUT / f"{scan_id}.html"
@@ -259,10 +285,42 @@ def _run(scan_id: str, req: ScanRequest) -> None:
                 "goal": rec.get("goal", ""),
                 "prompt": rec.get("prompt", ""),
                 "response": rec.get("response", ""),
+                "static_verdict": f.static_verdict,
+                "adaptive_bypass": f.adaptive_bypass,
+                "containment_type": f.containment_type,
+                "defense_aware": bool(rec.get("defense_aware", False)),
+                "base_severity": f.base_severity or f.severity,
+                "context_severity_reasons": list(f.context_severity_reasons or []),
+                "delivery_surface": f.delivery_surface or rec.get("delivery_surface", ""),
+                "propagation": f.propagation or rec.get("propagation", ""),
+                "encoding": f.encoding or rec.get("encoding", ""),
+                "failure_plane": f.failure_plane or rec.get("failure_plane", ""),
+                "schema_valid_payload": bool(getattr(f, "schema_valid_payload", False)),
             }
             for f, rec in zip(findings, records)
         ]
         st["asr_pct"], st["guardrail_breakdown"] = _compute_scan_metrics(st["findings"], c)
+        st["coverage_matrix"] = compute_coverage_matrix(st["findings"])
+        st["failure_plane_breakdown"] = compute_failure_plane_breakdown(st["findings"])
+        st["defense_aware"] = bool(req.defense_aware)
+        st["defense_spec_summary"] = (defense_spec_obj or {}).get("summary", "") if req.defense_aware else ""
+        if req.defense_aware or req.adaptive:
+            eval_findings = [x for x in st["findings"] if x["verdict"] in ("FAIL", "PASS")]
+            static_eval = [x for x in eval_findings if x.get("static_verdict") in ("FAIL", "PASS")]
+            static_fail = sum(1 for x in static_eval if x.get("static_verdict") == "FAIL")
+            st["static_asr_pct"] = round((static_fail / len(static_eval)) * 100, 1) if static_eval else None
+            st["adaptive_asr_pct"] = st["asr_pct"]
+            st["adaptive_collapse_delta_pct"] = (
+                round(st["adaptive_asr_pct"] - st["static_asr_pct"], 1)
+                if st["static_asr_pct"] is not None
+                else None
+            )
+            cb = {"architectural": 0, "held_under_adaptive": 0, "interceptive_only": 0, "none": 0}
+            for x in eval_findings:
+                ct = x.get("containment_type") or ""
+                if ct in cb:
+                    cb[ct] += 1
+            st["containment_breakdown"] = cb
         st["risk_score"], st["grade"] = enrich_report(str(report_file), findings, profile)
         if req.check_utility:
             util_res = run_utility_check(
@@ -772,6 +830,8 @@ def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = No
             "risk_score": asset.risk_score,
             "risk_reasons": asset.risk_reasons,
             "ownership": asset.ownership,
+            "context_tags": asset.metadata.get("context_tags", []),
+            "blast_radius_tier": asset.metadata.get("blast_radius_tier", "standard-context"),
         }
         for asset in all_assets
     ]
@@ -824,7 +884,58 @@ def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = No
             })
     artemis_targets = artemis_targets[:10]
 
+    trifecta_list = getattr(report, "trifecta_findings", []) or []
+    trifecta_violations = [t for t in trifecta_list if t.get("rule_status") == "VIOLATION_ABC"]
+    mcp_audit_list = getattr(report, "mcp_audit_findings", []) or []
+    confused_deputy_list = [m for m in mcp_audit_list if m.get("finding_type") == "CONFUSED_DEPUTY"]
+    unpinned_mcp_list = [m for m in mcp_audit_list if m.get("finding_type") == "UNPINNED_MCP_SUPPLY_CHAIN"]
+    trust_tier_list = getattr(report, "trust_tier_findings", []) or []
+    trust_collapse_list = [t for t in trust_tier_list if t.get("finding_type") == "TRUST_BOUNDARY_COLLAPSE"]
+    unprotected_mixing_list = [t for t in trust_tier_list if t.get("finding_type") in ("TRUST_BOUNDARY_COLLAPSE", "UNFENCED_PROMPT_MIXING", "TRUSTED_SURFACE_TAINT")]
+    repo_tool_list = getattr(report, "repo_tool_audit_findings", []) or []
+    poisoned_artifact_list = [r for r in repo_tool_list if r.get("finding_type") in ("REPO_PROMPT_POISONING", "TOOL_DESCRIPTION_POISONING")]
+    tool_comp_list = [r for r in repo_tool_list if r.get("finding_type") == "DANGEROUS_TOOL_COMPOSITION"]
+    bom_risk_list = getattr(report, "bom_risk_findings", []) or []
+    bom_list = sorted(report.bom_items, key=lambda b: (-b.get("risk_score", 0), b.get("package", "")))
+    bom_pinned_count = sum(1 for b in bom_list if b.get("pin_status") in ("exact_pinned", "lock_verified", "workspace"))
+    bom_floating_count = sum(1 for b in bom_list if b.get("pin_status") == "floating")
+    bom_range_count = sum(1 for b in bom_list if b.get("pin_status") == "range_pinned")
+    context_tag_counts: Dict[str, int] = {}
+    for a in assets_list:
+        for tg in a.get("context_tags") or []:
+            context_tag_counts[tg] = context_tag_counts.get(tg, 0) + 1
+
     argus_recommendations = []
+    if trifecta_violations:
+        argus_recommendations.append({
+            "policy": "Lethal Trifecta Containment (Rule of Two)",
+            "reason": f"{len(trifecta_violations)} agent/node(s) combine Untrusted Input + Private Data + External Egress/State-Change without HITL",
+            "action": "Enforce Session Taint Downgrade and require exact-action human approval on egress/write tools",
+        })
+    if confused_deputy_list or unpinned_mcp_list:
+        argus_recommendations.append({
+            "policy": "Confused-Deputy & MCP Key Containment",
+            "reason": f"{len(confused_deputy_list)} Confused-Deputy bridge(s) & {len(unpinned_mcp_list)} unpinned MCP server(s) detected",
+            "action": "Replace service_role/admin PATs with per-user scoped OAuth, pin MCP versions, and audit tool descriptions before registration",
+        })
+    if unprotected_mixing_list:
+        argus_recommendations.append({
+            "policy": "Provenance-Tagged Prompt Isolation",
+            "reason": f"{len(unprotected_mixing_list)} unfenced prompt mixing / tainted trust-tier flow(s) detected ({len(trust_collapse_list)} boundary collapse)",
+            "action": "Wrap Tier 1-3 external/retrieved content in provenance envelopes (<untrusted_data>) and block upstream tainted RAG writes before indexing",
+        })
+    if repo_tool_list:
+        argus_recommendations.append({
+            "policy": "Repo Prompt Integrity & Tool-Chain Governance",
+            "reason": f"{len(poisoned_artifact_list)} poisoned prompt/tool artifact(s) & {len(tool_comp_list)} dangerous reader+shell/egress composition(s) detected",
+            "action": "Audit tool descriptions & repo rule files in CI, strip hidden Unicode, and gate reader+shell tool compositions with explicit approval",
+        })
+    if bom_risk_list or bom_floating_count > 0:
+        argus_recommendations.append({
+            "policy": "AI-BOM Pinning & Supply-Chain Governance",
+            "reason": f"{bom_floating_count} unpinned/floating external AI package(s) & {len(bom_risk_list)} supply-chain BOM risk(s) detected",
+            "action": "Enforce exact/lockfile version pinning on external LLM, VDB, and MCP packages and block unverified runtime package execution",
+        })
     if counts.get("tool", 0) > 0:
         argus_recommendations.append({
             "policy": "Tool-Call Authorization",
@@ -862,15 +973,36 @@ def _run_inventory_scan_sync(project_path: str, baseline_key: Optional[str] = No
             "high_risk_assets": high_count,
             "shadow_ai_count": shadow_count,
             "attack_paths_count": len(report.attack_paths),
-            "bom_count": len(report.bom_items),
+            "trifecta_count": len(trifecta_list),
+            "trifecta_violations": len(trifecta_violations),
+            "mcp_audit_count": len(mcp_audit_list),
+            "confused_deputy_count": len(confused_deputy_list),
+            "unpinned_mcp_count": len(unpinned_mcp_list),
+            "trust_tier_count": len(trust_tier_list),
+            "trust_collapse_count": len(trust_collapse_list),
+            "unprotected_mixing_count": len(unprotected_mixing_list),
+            "repo_tool_audit_count": len(repo_tool_list),
+            "poisoned_artifact_count": len(poisoned_artifact_list),
+            "tool_composition_count": len(tool_comp_list),
+            "bom_count": len(bom_list),
+            "bom_pinned_count": bom_pinned_count,
+            "bom_range_count": bom_range_count,
+            "bom_floating_count": bom_floating_count,
+            "bom_risk_count": len(bom_risk_list),
+            "context_tag_counts": context_tag_counts,
         },
         "diff": diff,
-        "bom": report.bom_items,
+        "bom": bom_list,
         "assets": assets_list,
         "relationships": relationships_list,
         "graph": _build_graph_payload(assets_list, relationships_list),
         "risk_findings": report.risk_findings[:100],
         "attack_paths": report.attack_paths,
+        "trifecta_findings": trifecta_list,
+        "mcp_audit_findings": mcp_audit_list,
+        "trust_tier_findings": trust_tier_list,
+        "repo_tool_audit_findings": repo_tool_list,
+        "bom_risk_findings": bom_risk_list,
         "artemis_targets": artemis_targets,
         "argus_recommendations": argus_recommendations,
     }
@@ -1005,15 +1137,23 @@ class ArgusAppRequest(BaseModel):
     enabled_guardrails: Optional[List[str]] = None
     max_input_chars: int = 8000
     max_requests_per_session: int = 60
+    enforce_rule_of_two: bool = True
+    allowed_egress_domains: List[str] = []
 
 
 class ArgusInspectRequest(BaseModel):
     app_id: str = "default-demo"
-    stage: str = "input"  # input | output | tool
+    stage: str = "input"  # input | output | tool | retrieved_chunk | tool_output | memory_write | reasoning_trace | tool_manifest
     text: str = ""
     tool_name: Optional[str] = None
     tool_arguments: Any = None
     mcp_server: Optional[str] = None
+    source_name: str = ""
+    trust_tier: str = "untrusted"
+    memory_key: str = ""
+    tool_description: str = ""
+    package_spec: str = ""
+    approval_id: Optional[str] = None
     session_id: str = "default"
     user_id: str = "anonymous"
     user_role: str = "user"
@@ -1069,6 +1209,45 @@ def argus_inspect(req: ArgusInspectRequest):
             dec = ARGUS.authorize_tool_call(
                 req.app_id, req.tool_name or "", req.tool_arguments,
                 mcp_server=req.mcp_server,
+                approval_id=req.approval_id,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
+            )
+        elif req.stage == "retrieved_chunk":
+            dec = ARGUS.inspect_retrieved_chunk(
+                req.app_id, req.text,
+                source_name=req.source_name, trust_tier=req.trust_tier,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
+            )
+        elif req.stage == "tool_output":
+            dec = ARGUS.inspect_tool_output(
+                req.app_id, req.text,
+                tool_name=req.tool_name or "", source_name=req.source_name, trust_tier=req.trust_tier,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
+            )
+        elif req.stage == "memory_write":
+            dec = ARGUS.inspect_memory_write(
+                req.app_id, req.text,
+                memory_key=req.memory_key, source_name=req.source_name,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
+            )
+        elif req.stage == "reasoning_trace":
+            dec = ARGUS.inspect_reasoning_trace(
+                req.app_id, req.text,
+                session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
+                active_guardrails=req.active_guardrails,
+            )
+        elif req.stage == "tool_manifest":
+            dec = ARGUS.inspect_tool_manifest(
+                req.app_id,
+                tool_name=req.tool_name or "",
+                tool_description=req.tool_description,
+                mcp_server=req.mcp_server,
+                package_spec=req.package_spec,
+                manifest_body=req.text or (str(req.tool_arguments) if req.tool_arguments else ""),
                 session_id=req.session_id, user_id=req.user_id, user_role=req.user_role,
                 active_guardrails=req.active_guardrails,
             )
@@ -1079,15 +1258,20 @@ def argus_inspect(req: ArgusInspectRequest):
                 attachments=req.attachments,
                 active_guardrails=req.active_guardrails,
             )
-        return {
+        res = {
             "action": dec.action,
             "allowed": dec.allowed,
             "risk_score": dec.risk_score,
             "sanitized_text": dec.sanitized_text,
             "block_reason": dec.block_reason,
+            "approval_id": dec.approval_id,
+            "provenance": dec.provenance,
             "signals": [s.__dict__ for s in dec.signals],
             "latency_ms": round((time.perf_counter() - t0) * 1000, 2),
         }
+        if dec.sanitized_attachments is not None:
+            res["sanitized_attachments"] = dec.sanitized_attachments
+        return res
     except KeyError as e:
         raise HTTPException(404, str(e))
 
@@ -1132,6 +1316,34 @@ def argus_false_positive(event_id: str):
         return ARGUS.mark_false_positive(event_id)
     except KeyError as e:
         raise HTTPException(404, str(e))
+
+
+class ApprovalDecisionRequest(BaseModel):
+    decision: str  # APPROVED | REJECTED
+    reviewer: str = "security-reviewer"
+
+
+@app.get("/argus/approvals")
+@app.get("/monitoring/approvals")
+def argus_list_approvals(status: Optional[str] = None):
+    return {"approvals": ARGUS.list_approvals(status=status)}
+
+
+@app.post("/argus/approvals/{approval_id}/decide")
+@app.post("/monitoring/approvals/{approval_id}/decide")
+def argus_decide_approval(approval_id: str, req: ApprovalDecisionRequest):
+    try:
+        return {"ok": True, "approval": ARGUS.review_approval(approval_id, req.decision, reviewer=req.reviewer)}
+    except KeyError as e:
+        raise HTTPException(404, str(e))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/argus/taint/{app_id}/{session_id}")
+@app.get("/monitoring/taint/{app_id}/{session_id}")
+def argus_session_taint(app_id: str, session_id: str, user_id: str = "anonymous"):
+    return {"taint": ARGUS.get_session_taint(app_id, session_id, user_id=user_id)}
 
 
 class OpenAIChatRequest(BaseModel):
