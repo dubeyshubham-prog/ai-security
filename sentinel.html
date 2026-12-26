@@ -83,17 +83,9 @@ body{
 
 /* ---- Clean ChatGPT-style Sidebar ---- */
 .side{
-  width:256px;
-  background:var(--sidebar);
-  border-right:1px solid var(--bd);
-  padding:14px 12px;
-  flex-shrink:0;
-  display:flex;
-  flex-direction:column;
-  position:sticky;
-  top:0;
-  height:100vh;
+  display:none !important;
 }
+.mobile-menu-btn{display:none !important;}
 .brand-row{
   display:flex;
   align-items:center;
@@ -774,15 +766,46 @@ details.drawer[open] summary{padding-bottom:10px;border-bottom:1px solid var(--b
   </aside>
 
   <div class="main">
-    <div class="topbar">
-      <div class="topbar-left">
+    <!-- ==================== UP-ONE ENTERPRISE NAVBAR (HiddenLayer Style, No Demo CTA) ==================== -->
+    <div class="topbar" id="upone-navbar" style="background:rgba(17,19,24,0.68);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid rgba(255,255,255,0.10);padding:0 32px;height:72px;display:flex;align-items:center;justify-content:space-between;gap:20px;position:sticky;top:0;z-index:500">
+      <div class="topbar-left" style="gap:12px;display:flex;align-items:center">
         <button type="button" class="icon-btn mobile-menu-btn" onclick="$('sidebar').classList.toggle('open')" title="Menu">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
         </button>
-        <h1 id="pagetitle">Security Check</h1>
+        <div onclick="switchView('home')" style="display:flex;align-items:center;gap:10px;cursor:pointer;white-space:nowrap">
+          <svg width="28" height="28" viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+            <rect x="9" y="2" width="10" height="10" rx="5" fill="#4ADE80"/>
+            <rect x="9" y="16" width="10" height="10" rx="5" fill="#22C55E"/>
+            <rect x="2" y="9" width="10" height="10" rx="5" fill="#2DD4BF"/>
+            <rect x="16" y="9" width="10" height="10" rx="5" fill="#86EFAC"/>
+            <circle cx="14" cy="14" r="4.2" fill="#061114"/>
+          </svg>
+          <span style="font-weight:800;font-size:17px;letter-spacing:0.06em;color:#F8FAFC;text-transform:uppercase">UP-ONE</span>
+        </div>
+        <h1 id="pagetitle" style="display:none">Home</h1>
       </div>
-      <div class="topbar-actions">
-        <button type="button" class="icon-btn" id="theme-toggle" onclick="toggleTheme()" title="Switch Light / Dark theme">
+
+      <nav aria-label="Primary" style="display:flex;align-items:center;gap:26px;font-size:13.5px;font-weight:500">
+        <div style="position:relative;display:inline-block" id="products-menu-wrap">
+          <button type="button" onclick="var m=document.getElementById('products-dropdown');m.style.display=m.style.display==='block'?'none':'block';" style="background:transparent;border:none;color:#E2E8F0;font-size:13.5px;font-weight:500;cursor:pointer;padding:6px 2px;display:inline-flex;align-items:center;gap:5px">
+            Platform <span style="font-size:10px;opacity:0.75">⌄</span>
+          </button>
+          <div id="products-dropdown" style="display:none;position:absolute;top:135%;left:-8px;min-width:220px;background:#1F2430;border:1px solid rgba(255,255,255,0.14);border-radius:10px;box-shadow:0 16px 40px rgba(0,0,0,0.45);padding:6px;z-index:600">
+            <button type="button" onclick="switchView('inventory');document.getElementById('products-dropdown').style.display='none'" style="width:100%;text-align:left;padding:9px 12px;display:block;background:transparent;border:none;color:#E2E8F0;border-radius:7px;cursor:pointer;font-size:13px">1. Code Scanner</button>
+            <button type="button" onclick="switchView('scan');document.getElementById('products-dropdown').style.display='none'" style="width:100%;text-align:left;padding:9px 12px;display:block;background:transparent;border:none;color:#E2E8F0;border-radius:7px;cursor:pointer;font-size:13px">2. Security Check</button>
+            <button type="button" onclick="switchView('argus');document.getElementById('products-dropdown').style.display='none'" style="width:100%;text-align:left;padding:9px 12px;display:block;background:transparent;border:none;color:#E2E8F0;border-radius:7px;cursor:pointer;font-size:13px">3. Live Shield</button>
+            <button type="button" onclick="switchView('history');document.getElementById('products-dropdown').style.display='none'" style="width:100%;text-align:left;padding:9px 12px;display:block;background:transparent;border:none;color:#94A3B8;border-radius:7px;cursor:pointer;font-size:13px">4. Compare &amp; History</button>
+          </div>
+        </div>
+        <button type="button" onclick="switchView('inventory')" style="background:transparent;border:none;color:#CBD5E1;font-size:13.5px;font-weight:500;cursor:pointer;padding:6px 2px;display:inline-flex;align-items:center;gap:5px">Solutions <span style="font-size:10px;opacity:0.7">⌄</span></button>
+        <button type="button" onclick="switchView('scan')" style="background:transparent;border:none;color:#CBD5E1;font-size:13.5px;font-weight:500;cursor:pointer;padding:6px 2px">Services</button>
+        <a href="https://github.com/dubeyshubham-prog/ai-security" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none;padding:6px 2px;display:inline-flex;align-items:center;gap:5px">Resources <span style="font-size:10px;opacity:0.7">⌄</span></a>
+        <a href="https://discord.gg/SnD4sfubhq" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none;padding:6px 2px;display:inline-flex;align-items:center;gap:5px">Community <span style="font-size:10px;opacity:0.7">⌄</span></a>
+        <a href="https://whatsapp.com/channel/0029VbEFcnXFy72DlrFAxl26" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none;padding:6px 2px;display:inline-flex;align-items:center;gap:5px">Company <span style="font-size:10px;opacity:0.7">⌄</span></a>
+      </nav>
+
+      <div class="topbar-actions" style="gap:8px;display:flex;align-items:center">
+        <button type="button" class="icon-btn" id="theme-toggle" onclick="toggleTheme()" title="Switch Light / Dark theme" style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.12);color:#E2E8F0">
           <span id="theme-icon">☾</span>
         </button>
         <button class="ghost sm hide" id="logout-btn" onclick="doLogout()">Lock</button>
@@ -801,12 +824,114 @@ details.drawer[open] summary{padding-bottom:10px;border-bottom:1px solid var(--b
     </div>
 
     <div class="wrap">
+      <!-- ==================== VIEW 0: UP-ONE PLATFORM OVERVIEW (HERO) ==================== -->
+      <div id="view-home" style="background:#161920;background-image:linear-gradient(rgba(255,255,255,0.035) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,0.035) 1px,transparent 1px);background-size:48px 48px;margin:-24px -24px 0;padding:64px 32px 72px;min-height:calc(100vh - 72px);color:#F1F5F9">
+        <div style="max-width:1120px;margin:0 auto;text-align:center">
+          <div style="display:inline-flex;align-items:center;gap:8px;padding:6px 14px;border-radius:999px;background:rgba(74,222,128,0.1);border:1px solid rgba(74,222,128,0.28);color:#4ADE80;font-size:12px;font-weight:600;letter-spacing:0.04em;text-transform:uppercase;margin-bottom:24px">
+            <span style="width:7px;height:7px;border-radius:50%;background:#4ADE80"></span>
+            Open-Source AI Security Platform
+          </div>
+
+          <h2 style="font-size:clamp(34px,5vw,56px);font-weight:800;line-height:1.08;letter-spacing:-0.03em;color:#F8FAFC;margin:0 auto 20px;max-width:900px">
+            Discover, Red-Team &amp; Defend<br>Every AI System in One Place
+          </h2>
+
+          <p style="font-size:17px;line-height:1.6;color:#94A3B8;max-width:680px;margin:0 auto 32px">
+            Up-One helps engineering and security teams scan AI codebases before launch, run adaptive red-team attacks against live models, and protect production traffic in real time.
+          </p>
+
+          <div style="display:flex;justify-content:center;gap:14px;flex-wrap:wrap;margin-bottom:44px">
+            <button type="button" onclick="switchView('scan')" style="padding:13px 26px;border-radius:10px;background:#4ADE80;color:#052E16;border:none;font-size:14.5px;font-weight:700;cursor:pointer;box-shadow:0 8px 28px rgba(74,222,128,0.25)">
+              Launch Security Check →
+            </button>
+            <a href="https://github.com/dubeyshubham-prog/ai-security" target="_blank" rel="noopener" style="padding:13px 24px;border-radius:10px;background:rgba(255,255,255,0.05);color:#E2E8F0;border:1px solid rgba(255,255,255,0.16);font-size:14.5px;font-weight:600;text-decoration:none">
+              View on GitHub
+            </a>
+          </div>
+
+          <!-- Proof Metrics Strip -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;max-width:860px;margin:0 auto 54px;padding:18px 20px;border-radius:14px;background:#1F2430;border:1px solid rgba(255,255,255,0.10)">
+            <div>
+              <div style="font-size:24px;font-weight:800;color:#4ADE80">3</div>
+              <div style="font-size:12px;color:#94A3B8">Unified Security Engines</div>
+            </div>
+            <div>
+              <div style="font-size:24px;font-weight:800;color:#F8FAFC">97</div>
+              <div style="font-size:12px;color:#94A3B8">Passing Automated Tests</div>
+            </div>
+            <div>
+              <div style="font-size:24px;font-weight:800;color:#38BDF8">9</div>
+              <div style="font-size:12px;color:#94A3B8">Red-Team Attack Packs</div>
+            </div>
+            <div>
+              <div style="font-size:24px;font-weight:800;color:#FBBF24">5</div>
+              <div style="font-size:12px;color:#94A3B8">Provenance Channels</div>
+            </div>
+          </div>
+
+          <!-- 3 Product Lifecycle Cards -->
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px;text-align:left">
+            <div onclick="switchView('inventory')" style="padding:26px;border-radius:16px;background:#1F2430;border:1px solid rgba(56,189,248,0.28);cursor:pointer;transition:transform .15s ease">
+              <div style="font-size:11px;font-weight:700;color:#38BDF8;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px">01 · Discover (Pre-Deploy)</div>
+              <div style="font-size:20px;font-weight:700;color:#F8FAFC;margin-bottom:10px">Code Scanner</div>
+              <p style="font-size:13.5px;line-height:1.55;color:#94A3B8;margin:0 0 16px">Scan any public or private GitHub repo for AI assets, Lethal Trifecta paths, over-scoped MCP tools, and unpinned AI-BOM dependencies.</p>
+              <span style="font-size:13px;font-weight:600;color:#38BDF8">Open Code Scanner →</span>
+            </div>
+
+            <div onclick="switchView('scan')" style="padding:26px;border-radius:16px;background:#1F2430;border:1px solid rgba(74,222,128,0.48);cursor:pointer;box-shadow:0 0 0 1px rgba(74,222,128,0.12) inset">
+              <div style="font-size:11px;font-weight:700;color:#4ADE80;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px">02 · Validate (Pre-Release)</div>
+              <div style="font-size:20px;font-weight:700;color:#F8FAFC;margin-bottom:10px">Security Check</div>
+              <p style="font-size:13.5px;line-height:1.55;color:#94A3B8;margin:0 0 16px">Automated adaptive red-teaming with target profiling, app-logic vs. jailbreak split, normal-user utility checks, and CI/CD PASS/FAIL gates.</p>
+              <span style="font-size:13px;font-weight:600;color:#4ADE80">Launch Security Check →</span>
+            </div>
+
+            <div onclick="switchView('argus')" style="padding:26px;border-radius:16px;background:#1F2430;border:1px solid rgba(251,191,36,0.32);cursor:pointer">
+              <div style="font-size:11px;font-weight:700;color:#FBBF24;letter-spacing:0.06em;text-transform:uppercase;margin-bottom:8px">03 · Protect (Production)</div>
+              <div style="font-size:20px;font-weight:700;color:#F8FAFC;margin-bottom:10px">Live Shield</div>
+              <p style="font-size:13.5px;line-height:1.55;color:#94A3B8;margin:0 0 16px">Real-time runtime firewall with Unicode/encoding de-obfuscation, session taint tracking, single-use HITL approvals, and image EXIF/LSB hardening.</p>
+              <span style="font-size:13px;font-weight:600;color:#FBBF24">Open Live Shield →</span>
+            </div>
+          </div>
+
+          <!-- Open-Source Community Footer Strip -->
+          <div style="margin-top:52px;padding-top:24px;border-top:1px solid rgba(255,255,255,0.08);display:flex;justify-content:center;gap:24px;flex-wrap:wrap;font-size:13px;color:#94A3B8">
+            <span>Built by <strong style="color:#F8FAFC">Shubham Dubey</strong> · <strong style="color:#4ADE80">Up-One</strong></span>
+            <a href="https://github.com/dubeyshubham-prog/ai-security" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none">GitHub</a>
+            <a href="https://discord.gg/SnD4sfubhq" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none">Discord</a>
+            <a href="https://whatsapp.com/channel/0029VbEFcnXFy72DlrFAxl26" target="_blank" rel="noopener" style="color:#CBD5E1;text-decoration:none">WhatsApp Channel</a>
+          </div>
+        </div>
+      </div>
+
       <!-- ==================== VIEW 1: SECURITY CHECK (HERO) ==================== -->
-      <div id="view-scan">
+      <div id="view-scan" class="hide">
         <div id="form" class="hero-shell">
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-bottom:14px">
+            <span style="font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--accent-dim);color:var(--accent);border:1px solid var(--bd)">3 Unified Engines</span>
+            <span style="font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--info-dim);color:var(--info);border:1px solid var(--bd)">97 Passing Tests</span>
+            <span style="font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--warn-dim);color:var(--warn);border:1px solid var(--bd)">9 Red-Team Packs</span>
+            <span style="font-size:11px;font-weight:600;padding:4px 10px;border-radius:999px;background:var(--purp-dim);color:var(--purp);border:1px solid var(--bd)">Live HITL &amp; Taint Shield</span>
+          </div>
           <div class="hero-head">
-            <h2>Test your AI for security gaps</h2>
-            <p>Choose an AI app or paste your endpoint. We run realistic attacks and let you block failures in one click.</p>
+            <h2>Secure every AI app, agent &amp; model</h2>
+            <p>Discover risks in code, run adaptive red-team attacks before launch, and protect live traffic in real time — from one open-source platform.</p>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin:0 0 18px">
+            <button type="button" onclick="nav('inventory')" style="text-align:left;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--bd);color:var(--tx);cursor:pointer;box-shadow:var(--shadow-sm)">
+              <div style="font-size:11px;font-weight:700;color:var(--info);text-transform:uppercase;letter-spacing:.04em">1 · Discover</div>
+              <div style="font-size:14px;font-weight:700;margin:2px 0">Code Scanner</div>
+              <div style="font-size:11.5px;color:var(--mut);font-weight:400">GitHub/repo AST, MCP, Trifecta &amp; AI-BOM audit</div>
+            </button>
+            <button type="button" onclick="nav('scan')" style="text-align:left;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--accent);color:var(--tx);cursor:pointer;box-shadow:var(--shadow-sm)">
+              <div style="font-size:11px;font-weight:700;color:var(--accent);text-transform:uppercase;letter-spacing:.04em">2 · Validate</div>
+              <div style="font-size:14px;font-weight:700;margin:2px 0">Security Check</div>
+              <div style="font-size:11.5px;color:var(--mut);font-weight:400">Adaptive red-teaming, utility check &amp; CI gate</div>
+            </button>
+            <button type="button" onclick="nav('argus')" style="text-align:left;padding:12px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--bd);color:var(--tx);cursor:pointer;box-shadow:var(--shadow-sm)">
+              <div style="font-size:11px;font-weight:700;color:var(--warn);text-transform:uppercase;letter-spacing:.04em">3 · Protect</div>
+              <div style="font-size:14px;font-weight:700;margin:2px 0">Live Shield</div>
+              <div style="font-size:11.5px;color:var(--mut);font-weight:400">De-obfuscate, taint-track, HITL &amp; image guard</div>
+            </button>
           </div>
 
           <div class="preset-pills" id="target-preset-cards">
@@ -1437,6 +1562,7 @@ function switchView(view) {
   $("view-" + view).classList.remove("hide");
   $("sidebar").classList.remove("open");
   const titles = {
+    home: "Home",
     scan: "Security Check",
     argus: "Live Shield",
     history: "Compare & History",
